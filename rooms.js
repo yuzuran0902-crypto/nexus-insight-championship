@@ -25,11 +25,12 @@ export function setupRooms({ game, candidates, member, question, save, render, n
   let sent = '';
   let connected = '';
   let showInvites = false;
+  let lobbyStatus = { id: '', players: [], reps: {} };
 
-  function invite(room, role) {
+  function invite(room) {
     const link = new URL(location.href);
     link.search = '?view=join';
-    link.hash = new URLSearchParams({ room: room.id, invite: room.tokens[role] });
+    link.hash = new URLSearchParams({ room: room.id, lobby: room.tokens.lobby });
     return link.href;
   }
 
@@ -38,10 +39,22 @@ export function setupRooms({ game, candidates, member, question, save, render, n
     if (!current.online) {
       return '<button class="btn small" data-room-create>オンラインルームを作る</button>';
     }
-    const roles = [{ id: 'truth', name: '本人の回答用' }, ...current.teams];
-    return `<details class="room-invites" ${showInvites ? 'open' : ''}><summary>オンライン招待リンク</summary>
-      <p>出題された本人と各チームの代表に、対応するリンクを送ってください。リンクは作成から24時間有効です。</p>
-      <div class="stack">${roles.map(role => `<button class="btn small" data-room-role="${escape(role.id)}">${escape(role.name)}のリンクをコピー</button>`).join('')}</div>
+    const players = lobbyStatus.id === current.online.id ? lobbyStatus.players : [];
+    const reps = lobbyStatus.id === current.online.id ? lobbyStatus.reps : {};
+    const pendingCount = players.filter(player => !player.approved).length;
+    return `<details class="room-invites" ${showInvites ? 'open' : ''}><summary>オンライン招待リンク${pendingCount ? ` · 承認待ち ${pendingCount}人` : ''}</summary>
+      <p>全員に同じリンクを送ってください。リンクは作成から24時間有効です。</p>
+      <button class="btn small" data-room-link ${current.online.tokens.lobby ? '' : 'disabled'}>共通の参加リンクをコピー</button>
+      ${players.length ? `<div class="grid" style="margin-top:12px">${players.map(player => {
+        const team = current.teams.find(entry => entry.members.includes(player.id));
+        const representative = team && reps[team.id] === player.id;
+        return `<div class="stack"><strong>${escape(player.name)}</strong>
+          <span>${team ? escape(team.name) : ''} ${player.approved ? (representative ? '代表' : '参加中') : '承認待ち'}</span>
+          ${!player.approved ? `<button class="btn small" data-command="approve" data-player="${escape(player.id)}">承認</button>` : ''}
+          ${player.approved && team && !representative ? `<button class="btn small" data-command="represent" data-player="${escape(player.id)}">代表にする</button>` : ''}
+          <button class="btn small" data-command="remove" data-player="${escape(player.id)}">${player.approved ? '参加を解除' : '却下'}</button>
+        </div>`;
+      }).join('')}</div>` : '<p role="status">参加申請を待っています。</p>'}
     </details>`;
   }
 
@@ -67,14 +80,30 @@ export function setupRooms({ game, candidates, member, question, save, render, n
         create.disabled = false;
       }
     };
-    document.querySelectorAll('[data-room-role]').forEach(button => {
-      button.onclick = async () => {
-        const url = invite(game().online, button.dataset.roomRole);
+    const copy = document.querySelector('[data-room-link]');
+    if (copy) copy.onclick = async () => {
+        const url = invite(game().online);
         try {
           await navigator.clipboard.writeText(url);
           notify('招待リンクをコピーしました');
         } catch {
           window.prompt('この招待リンクをコピーしてください', url);
+        }
+    };
+    document.querySelectorAll('[data-command]').forEach(button => {
+      button.onclick = async () => {
+        const room = game().online;
+        button.disabled = true;
+        try {
+          const result = await request(`/rooms/${room.id}/admit`, room.tokens.host, {
+            command: button.dataset.command, member: button.dataset.player
+          });
+          if (game()?.online?.id !== room.id) return;
+          lobbyStatus = { id: room.id, players: result.players, reps: result.reps };
+          render();
+        } catch (error) {
+          notify(error.message);
+          button.disabled = false;
         }
       };
     });
@@ -98,9 +127,14 @@ export function setupRooms({ game, candidates, member, question, save, render, n
       round: current.round,
       phase: current.phase,
       target: member(current.target)?.name ?? '',
+      targetId: current.target,
       question: question(current.question)?.text ?? '',
       candidates: open ? candidates(current).map(({ id, name, emoji }) => ({ id, name, emoji })) : [],
       teams: current.teams.map(({ id, name }) => ({ id, name })),
+      roster: current.teams.flatMap(team => team.members.flatMap(id => {
+        const person = member(id);
+        return person ? [{ id, name: person.name, emoji: person.emoji, team: team.id }] : [];
+      })),
       ready: Object.fromEntries([
         ['truth', truthLocked(current)],
         ...current.teams.map(team => [team.id, team.answers.length === 3])
@@ -122,9 +156,20 @@ export function setupRooms({ game, candidates, member, question, save, render, n
         : request(path + '/state', room.tokens.host, { state }));
       sent = fingerprint;
       connected = room.id;
-      if (game() !== current || !isAnswerPhase(current) || result.state?.key !== room.key) return;
       let changed = false;
-      for (const [role, ids] of Object.entries(result.answers ?? {})) {
+      if (game() !== current) return;
+      if (result.lobby && room.tokens.lobby !== result.lobby) {
+        room.tokens.lobby = result.lobby;
+        save();
+        changed = true;
+      }
+      const nextLobby = { id: room.id, players: result.players ?? [], reps: result.reps ?? {} };
+      if (JSON.stringify(lobbyStatus) !== JSON.stringify(nextLobby)) {
+        lobbyStatus = nextLobby;
+        changed = true;
+      }
+      const roundAnswers = isAnswerPhase(current) && result.state?.key === room.key ? result.answers : null;
+      for (const [role, ids] of Object.entries(roundAnswers ?? {})) {
         if (room.applied.includes(role)) continue;
         room.applied.push(role);
         if (role === 'truth' && !truthLocked(current)) {
@@ -155,12 +200,19 @@ export function setupRooms({ game, candidates, member, question, save, render, n
 export function startParticipant(root) {
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('room');
-  const token = params.get('invite');
-  if (!id || !token) {
+  const lobby = params.get('lobby');
+  const legacyInvite = params.get('invite');
+  if (!id || (!lobby && !legacyInvite)) {
     root.innerHTML = '<main class="shell"><section class="panel"><h2>招待リンクを開いてください</h2></section></main>';
     return;
   }
   const path = `/rooms/${encodeURIComponent(id)}`;
+  const sessionKey = `nexus-join:${id}`;
+  let playerToken;
+  if (lobby) {
+    try { playerToken = localStorage.getItem(sessionKey); } catch {}
+  }
+  let chosen = '';
   let current;
   let selected = [];
   let errorMessage = '';
@@ -168,7 +220,46 @@ export function startParticipant(root) {
   let stopped = false;
   let fingerprint = '';
 
+  function displayLobby() {
+    const roster = current?.roster ?? [];
+    const available = roster.some(person => person.id === chosen);
+    root.innerHTML = `<main class="shell"><section class="panel">
+      <h2>名前を選んで参加</h2>
+      ${errorMessage ? `<p class="notice" role="status">${escape(errorMessage)}</p>` : ''}
+      ${roster.length ? `<label class="field">あなたの名前
+        <select data-name ${pending ? 'disabled' : ''}>
+          <option value="">選んでください</option>
+          ${roster.map(person => `<option value="${escape(person.id)}" ${chosen === person.id ? 'selected' : ''}>${escape([person.emoji, person.name].filter(Boolean).join(' '))}</option>`).join('')}
+        </select>
+      </label>
+      <p><button class="btn primary" data-claim ${!available || pending ? 'disabled' : ''}>参加を申請</button></p>`
+        : `<p role="status">${current ? '選択できる名前がありません。司会者に確認してください。' : 'ルームに接続しています…'}</p>`}
+    </section></main>`;
+    const select = root.querySelector('[data-name]');
+    if (select) select.onchange = () => {
+      chosen = select.value;
+      root.querySelector('[data-claim]').disabled = !chosen;
+    };
+    const claim = root.querySelector('[data-claim]');
+    if (claim) claim.onclick = async () => {
+      pending = true;
+      display();
+      try {
+        const result = await request(path + '/claim', lobby, { member: chosen });
+        playerToken = result.token;
+        try { localStorage.setItem(sessionKey, playerToken); } catch {}
+        receive({ role: 'pending', name: roster.find(person => person.id === chosen)?.name });
+      } catch (error) {
+        errorMessage = error.message;
+      } finally {
+        pending = false;
+        display();
+      }
+    };
+  }
+
   function display() {
+    if (lobby && !playerToken) return displayLobby();
     const state = current?.state;
     const role = current?.role;
     const title = role === 'truth' ? '本人の回答' : (state?.teams.find(team => team.id === role)?.name ?? '対戦ルーム');
@@ -179,12 +270,13 @@ export function startParticipant(root) {
     const slots = current?.own ?? selected;
     root.innerHTML = `<main class="shell"><section class="panel">
       <div class="topbar"><h2>${escape(title)}</h2>${state ? `<span>ROUND ${escape(state.round)}</span>` : ''}</div>
+      ${current?.name ? `<p>${escape(current.name)}</p>` : ''}
       ${state?.question ? `<h3>${escape(state.target)} · ${escape(state.question)}</h3>` : ''}
       ${errorMessage ? `<p class="notice" role="status">${escape(errorMessage)}</p>` : ''}
       ${state?.open ? `<div class="rank-slots">${[0, 1, 2].map(i => `<div class="rank-slot">${i + 1}位<strong>${label(cards.find(card => card.id === slots[i]))}</strong></div>`).join('')}</div>` : ''}
       ${available ? `<div class="grid members">${cards.map(card => `<button class="member ${selected.includes(card.id) ? 'on' : ''}" aria-pressed="${selected.includes(card.id)}" data-answer="${escape(card.id)}" ${pending ? 'disabled' : ''}>${label(card)}</button>`).join('')}</div>
         <p><button class="btn primary" data-submit ${pending || selected.length !== 3 ? 'disabled' : ''}>回答を送信</button></p>`
-        : `<p role="status">${submitted ? '回答を受け付けました。司会者の進行をお待ちください。' : '司会者が回答受付を始めるまでお待ちください。'}</p>`}
+        : `<p role="status">${participantStatus(role, submitted)}</p>`}
     </section></main>`;
     root.querySelectorAll('[data-answer]').forEach(button => {
       button.onclick = () => {
@@ -199,7 +291,7 @@ export function startParticipant(root) {
       pending = true;
       display();
       try {
-        receive(await request(path + '/answer', token, { key: state.key, ids: selected }));
+        receive(await request(path + '/answer', playerToken ?? legacyInvite, { key: state.key, ids: selected }));
       } catch (error) {
         errorMessage = error.message;
       } finally {
@@ -209,8 +301,15 @@ export function startParticipant(root) {
     };
   }
 
+  function participantStatus(role, submitted) {
+    if (submitted) return '回答を受け付けました。司会者の進行をお待ちください。';
+    if (role === 'pending') return '参加を申請しました。司会者の承認をお待ちください。';
+    if (role === 'observer') return '参加中です。本人回答またはチーム代表の入力が必要になると、ここに回答欄が表示されます。';
+    return '司会者が回答受付を始めるまでお待ちください。';
+  }
+
   function receive(data) {
-    if (current?.state?.key !== data.state?.key) selected = [];
+    if (current?.state?.key !== data.state?.key || current?.role !== data.role) selected = [];
     current = data;
     errorMessage = '';
     const next = JSON.stringify(data);
@@ -223,9 +322,20 @@ export function startParticipant(root) {
   async function poll() {
     if (!pending && !stopped) {
       try {
+        const token = playerToken ?? lobby ?? legacyInvite;
         const response = await request(path, token);
-        if (!pending) receive(response);
+        if (!pending && token === (playerToken ?? lobby ?? legacyInvite)) receive(response);
       } catch (error) {
+        if (error.status === 403 && lobby && playerToken) {
+          playerToken = null;
+          try { localStorage.removeItem(sessionKey); } catch {}
+          current = null;
+          fingerprint = '';
+          errorMessage = 'この端末の参加は解除されました。司会者に確認してください。';
+          display();
+          setTimeout(poll, pollInterval);
+          return;
+        }
         stopped = error.status === 403 || error.status === 404;
         errorMessage = error.status ? error.message : '接続を確認しています…';
         fingerprint = '';
