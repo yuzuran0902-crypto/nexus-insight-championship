@@ -1,4 +1,4 @@
-export const soloLimit = 15;
+export const soloLimit = 30;
 export const isSolo = game => game?.mode === 'solo';
 
 export function predictionSlots(game) {

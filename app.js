@@ -145,8 +145,8 @@ function participantsSetup(){
       <button class="btn small ${solo?'':'primary'}" data-mode="team" aria-pressed="${!solo}">チーム戦</button>
       <button class="btn small ${solo?'primary':''}" data-mode="solo" aria-pressed="${solo}">個人戦</button>
     </div>
-    ${solo?'<p>4〜15人で対戦します。全員が1回ずつ出題対象になります。</p>':''}
-    <div class="stack solo-select-actions"><button class="btn small" data-all="1">${solo&&members.length>soloLimit?'先頭15人を選択':'全員選択'}</button><button class="btn small" data-all="0">全解除</button></div>
+    ${solo?`<p>4〜${soloLimit}人で対戦します。全員が1回ずつ出題対象になります。${members.length<soloLimit?' 名前は設定から追加できます。':''}</p>`:''}
+    <div class="stack solo-select-actions"><button class="btn small" data-all="1">${solo&&members.length>soloLimit?`先頭${soloLimit}人を選択`:'全員選択'}</button><button class="btn small" data-all="0">全解除</button></div>
     <div class="grid members" style="margin:16px 0">${members.map(member=>memberCard(member,setupState.selected.has(member.id),solo&&count>=soloLimit&&!setupState.selected.has(member.id))).join('')}</div>
     <div class="topbar"><button class="btn" data-go="home">戻る</button><button class="btn primary" data-setup-next ${count>=4?'':'disabled'}>${solo?'個人戦の設定へ':'チーム設定へ'}</button></div>`);
 }
