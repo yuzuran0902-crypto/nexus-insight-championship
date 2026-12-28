@@ -43,6 +43,30 @@
 .host-team-status.is-confirmed { background: #d2f7db; color: #185031; }
 .roster-rep { background: #fff0a9; color: #593c14; font-size: .875rem; }
 
+.member-add {
+  margin: 0 0 1.25rem;
+  padding: clamp(.9rem, 3vw, 1.4rem);
+  border: 2px solid #cbb1dc;
+  border-radius: 1rem;
+  background: #f7effb;
+}
+
+.member-add h3 { margin: 0 0 .75rem; }
+
+.member-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) auto;
+  align-items: end;
+  gap: .75rem;
+}
+
+.member-add-form input { min-width: 0; width: 100%; }
+.member-add-form .btn { font-size: 1rem; min-height: 3.15rem; }
+
+@media (max-width: 560px) {
+  .member-add-form { grid-template-columns: 1fr; }
+}
+
 .host-draw-panel > .topbar { flex-wrap: wrap; }
 
 .host-draw {
