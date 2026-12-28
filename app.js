@@ -85,14 +85,15 @@ function teamRosters(game){
     <h3>${labelForTarget(game)} · ${esc(Q(game.question)?.text)}</h3>
     <p class="host-truth-status">本人の回答 <strong class="host-team-status ${truthLocked(game)?'is-confirmed':''}">${truthLocked(game)?'確定！':'回答待ち'}</strong></p>
     <div class="host-roster-grid">${game.teams.map(team=>{
-      const representative=rooms.representative(team);
+      const assigned=rooms.representative(team);
+      const representative=rooms.actingRepresentative(team);
       const confirmed=team.answers.length===3;
       return `<section class="team roster-team" style="--team:${team.color}">
         <div class="roster-heading"><h4>${esc(team.name)}</h4>
           <strong class="host-team-status ${confirmed?'is-confirmed':''}" role="status">${confirmed?'確定！':'回答待ち'}</strong>
         </div>
-        <ul>${team.members.map(id=>`<li>${answerName(id)} ${id===representative?'<span class="roster-rep">代表</span>':''}</li>`).join('')}</ul>
-        ${!confirmed&&representative&&representative===game.target?`<p class="roster-note">代表が出題対象です。⚙で代理の代表を選べます。</p>`:''}
+        <ul>${team.members.map(id=>`<li>${answerName(id)} ${id===representative?`<span class="roster-rep">${id===assigned?'代表':'代理代表'}</span>`:''}</li>`).join('')}</ul>
+        ${!confirmed&&!representative&&assigned===game.target?`<p class="roster-note">代理代表がいないため、必要に応じて司会者が入力してください。</p>`:''}
       </section>`;
     }).join('')}</div>
   </div>`;

@@ -41,6 +41,13 @@ export function setupRooms({ game, candidates, member, question, save, render, n
     return team.members.includes(selected) ? selected : team.members[0];
   }
 
+  function actingRepresentative(team) {
+    const assigned = representative(team);
+    const target = game().target;
+    if (assigned !== target) return assigned;
+    return [team.members[1], ...team.members].find(id => id && id !== target);
+  }
+
   function panel() {
     const current = game();
     if (!current.online) {
@@ -53,7 +60,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
       <button class="btn small" data-room-link ${current.online.tokens.lobby ? '' : 'disabled'}>共通の参加リンクをコピー</button>
       ${players.length ? `<div class="grid" style="margin-top:12px">${players.map(player => {
         const team = current.teams.find(entry => entry.members.includes(player.id));
-        const isRepresentative = team && representative(team) === player.id;
+        const isRepresentative = team && actingRepresentative(team) === player.id;
         return `<div class="stack"><strong>${escape(player.name)}</strong>
           <span>${team ? escape(team.name) : ''} ${player.approved ? (isRepresentative ? '代表' : '参加中') : '承認待ち'}</span>
           ${!player.approved ? `<button class="btn small" data-command="approve" data-player="${escape(player.id)}">承認</button>` : ''}
@@ -200,7 +207,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
   }
 
   setInterval(sync, pollInterval);
-  return { panel, bind, sync, representative };
+  return { panel, bind, sync, representative, actingRepresentative };
 }
 
 export function startParticipant(root) {
