@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#ffd6e8"/><stop offset=".47" stop-color="#fff4a8"/><stop offset="1" stop-color="#c9f7cb"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <g opacity=".6" filter="url(#soft)"><circle cx="105" cy="100" r="105" fill="#ff72b3"/><circle cx="1500" cy="120" r="120" fill="#86e8a0"/><circle cx="1500" cy="805" r="135" fill="#ffe44f"/><circle cx="85" cy="800" r="120" fill="#b991df"/></g>
+  <g fill="none" stroke="#7b3fa4" stroke-width="12" stroke-linecap="round" opacity=".8">
+    <path d="M140 205c-60-58-104 23-52 63 47 36 98-19 52-63Z"/><path d="M93 161c-16-37-58-22-50 13 8 35 65 26 50-13Z"/>
+    <path d="M1464 202c61-58 105 23 53 63-48 36-99-19-53-63Z"/><path d="M1511 159c16-37 58-22 50 13-8 35-65 26-50-13Z"/>
+    <path d="M139 702c-60 58-104-23-52-63 47-36 98 19 52 63Z"/><path d="M92 746c-16 37-58 22-50-13 8-35 65-26 50 13Z"/>
+    <path d="M1464 702c61 58 105-23 53-63-48-36-99 19-53 63Z"/><path d="M1511 746c16 37 58 22 50-13-8-35-65-26-50 13Z"/>
+  </g>
+  <g font-family="sans-serif" font-size="80" opacity=".28"><text x="250" y="130">✦</text><text x="1320" y="155">●</text><text x="210" y="795">★</text><text x="1320" y="790">✦</text></g>
+</svg>
