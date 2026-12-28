@@ -1,4 +1,5 @@
 import { formatOdds, formatPoints, payoutFor } from './odds.js';
+import { isSolo, predictionSlots } from './game-mode.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"]/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
@@ -10,7 +11,7 @@ export const flipDuration = reelDuration + turnDuration;
 const memberLabel = person => [person?.emoji, person?.name].filter(Boolean).join(' ');
 
 function reel(game, rank, member) {
-  const guesses = [...new Set(game.teams.flatMap(team => team.answers))]
+  const guesses = [...new Set(predictionSlots(game).flatMap(team => team.answers))]
     .map(id => memberLabel(member(id))).filter(Boolean);
   const entries = ['?', ...Array.from({ length: 8 }, (_, index) =>
     guesses[(index + rank) % guesses.length] ?? ['✦', '◆', '★'][index % 3]), '?'];
@@ -33,9 +34,9 @@ function predictionCell(id, index, truth, revealed, member, flipRank) {
 
 function predictionTable(game, member, revealed = [], flipRank) {
   return `<table class="prediction-table">
-      <caption>各チームの予想</caption>
-      <thead><tr><th scope="col">チーム</th><th scope="col">1位</th><th scope="col">2位</th><th scope="col">3位</th></tr></thead>
-      <tbody>${game.teams.map(team => `<tr>
+      <caption>${isSolo(game) ? '各プレイヤーの予想' : '各チームの予想'}</caption>
+      <thead><tr><th scope="col">${isSolo(game) ? 'プレイヤー' : 'チーム'}</th><th scope="col">1位</th><th scope="col">2位</th><th scope="col">3位</th></tr></thead>
+      <tbody>${predictionSlots(game).map(team => `<tr>
         <th scope="row">${escape(team.name)}</th>
         ${[0,1,2].map(index => predictionCell(team.answers[index], index, game.truth, revealed, member, flipRank)).join('')}
       </tr>`).join('')}</tbody>
@@ -83,7 +84,7 @@ function renderPayout(game, count, flipRank) {
   const rules = odds.rules;
   return `<section class="reveal-payout ${flipRank ? 'is-rolling' : ''}">
     <h3>${exactRank}位のオッズ <span>メンバー ${formatOdds(current?.memberOdds)} ／ 順位 ${formatOdds(current?.rankOdds[exactRank - 1])}</span></h3>
-    <div class="payout-grid">${game.teams.map(team => {
+    <div class="payout-grid">${predictionSlots(game).map(team => {
       const result = payoutFor(game.truth, team.answers, odds, count);
       const latest = result.outcomes.at(-1);
       const gained = latest.memberPoints + latest.rankPoints + result.tripleBonus + result.perfectBonus;

@@ -130,6 +130,17 @@
 .manual-draw .field { margin: .65rem 0; }
 .manual-draw select { min-width: 0; width: 100%; }
 
+.solo-select-actions { margin-top: 1rem; }
+.solo-setup-roster { margin: 1rem 0; }
+.solo-setup-roster .member { min-height: 3rem; cursor: default; }
+.solo-time { max-width: 18rem; margin: 1rem 0; }
+.solo-status { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .45rem; list-style: none; margin: 0; padding: 0; }
+.solo-status li { display: flex; align-items: center; justify-content: space-between; gap: .25rem; padding: .45rem; background: #fff; border: 1px solid #d9c5e6; border-radius: .55rem; }
+.solo-status .host-team-status { font-size: .8rem; }
+.solo-game-panel { overflow-y: auto; }
+.solo-game-panel .stage { min-height: auto; }
+.solo-game-panel .rank-list { margin-inline: auto; }
+
 @media (max-width: 520px) {
   .host-draw-panel > .topbar .stack { gap: .45rem; }
   .host-draw-controls .btn { flex: 1 1 9rem; }

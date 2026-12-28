@@ -89,7 +89,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
         const team = current.teams.find(entry => entry.members.includes(player.id));
         const isRepresentative = team && actingRepresentative(team) === player.id;
         return `<li><div><strong>${escape(player.name)}</strong>
-          <span>${team ? escape(team.name) : ''} ${approved && isRepresentative ? '・代表' : ''}</span></div>
+          ${current.mode==='solo'?'':`<span>${team ? escape(team.name) : ''} ${approved && isRepresentative ? '・代表' : ''}</span>`}</div>
           <div class="stack">
             ${!approved ? `<button class="btn small primary" data-command="approve" data-player="${escape(player.id)}" aria-label="${escape(player.name)}を承認">承認</button>` : ''}
             <button class="btn small" data-command="remove" data-player="${escape(player.id)}" aria-label="${escape(player.name)}の参加を${approved ? '解除' : '却下'}">${approved ? '参加を解除' : '却下'}</button>
@@ -113,7 +113,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
       const current = game();
       create.disabled = true;
       try {
-        const online = await request('/rooms', null, { teams: current.teams.map(team => team.id) });
+        const online = await request('/rooms', null, { mode: current.mode, teams: current.teams.map(team => team.id) });
         if (game() !== current) return;
         current.online = { ...online, key: crypto.randomUUID(), open: false, applied: [] };
         save();
@@ -339,7 +339,8 @@ export function startParticipant(root) {
     const state = current?.state;
     const role = current?.role;
     const team = current?.team;
-    const title = role === 'truth' ? '本人の回答' : (team?.name ?? state?.teams.find(team => team.id === role)?.name ?? '対戦ルーム');
+    const solo = current?.mode === 'solo';
+    const title = role === 'truth' ? '本人の回答' : solo ? 'あなたの予想' : (team?.name ?? state?.teams.find(team => team.id === role)?.name ?? '対戦ルーム');
     const submitted = Boolean(current?.own || state?.ready[role]);
     const available = state?.open && !submitted;
     const cards = state?.candidates ?? [];
@@ -348,7 +349,7 @@ export function startParticipant(root) {
     root.innerHTML = `<main class="shell"><section class="panel">
       <div class="topbar"><h2>${escape(title)}</h2>${state ? `<span>ROUND ${escape(state.round)}</span>` : ''}</div>
       ${current?.name ? `<p>${escape(current.name)}</p>` : ''}
-      ${team?.members.length ? participantRoster(team, label) : ''}
+      ${!solo && team?.members.length ? participantRoster(team, label) : ''}
       ${state?.question ? `<h3>${escape(state.target)} · ${escape(state.question)}</h3>` : ''}
       ${errorMessage ? `<p class="notice" role="status">${escape(errorMessage)}</p>` : ''}
       ${state?.open ? `<div class="rank-slots">${[0, 1, 2].map(i => `<div class="rank-slot">${i + 1}位<strong>${label(cards.find(card => card.id === slots[i]))}</strong></div>`).join('')}</div>` : ''}
