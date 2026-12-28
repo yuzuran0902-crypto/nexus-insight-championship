@@ -1,11 +1,12 @@
 import { setupRooms, startParticipant } from './rooms.js';
-import { createRevealAudio, flipDuration, renderReveal } from './reveal.js';
+import { createRevealAudio, flipDuration, renderOddsBoard, renderReveal, spinOdds } from './reveal.js';
+import { allTeamsAnswered, lockOdds, oddsAwards, oddsDefaults, payoutFor } from './odds.js';
 
 const KEY='nexus-insight-v1', channel=('BroadcastChannel'in window)?new BroadcastChannel('nexus-insight'):null;
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const baseMembers=[['🫁','ちへど'],['🐹','ハム'],['🚽','おべんじょ'],['🦷','奥歯'],['📺','ティーバー'],['⚔️','カタナ'],['🐑','ノマド'],['🪄','ぼるで'],['❤️‍🔥','ハスラー'],['🔏','エラー'],['🚀','ムッタ'],['🐰','あふち'],['💭','あとも'],['🍭','がるち'],['✈️','ハフ'],['🩲','おぱんちゅ'],['🪭','あかね'],['🗺️','フィー'],['🖱️','ワース'],['🍆','なすら'],['','かずよ'],['','コッシー'],['','のの'],['','おた'],['','きさき']].map((x,i)=>({id:`m${i+1}`,emoji:x[0],name:x[1],order:i+1}));
 const qs=[['日常・遊び','一緒に旅行に行くなら誰？'],['日常・遊び','1週間ルームシェアするなら誰？'],['日常・遊び','一緒にテーマパークに行くなら誰？'],['日常・遊び','一緒にゲームをするなら誰？'],['日常・遊び','一緒にカラオケに行くなら誰？'],['日常・遊び','一緒にドライブするなら誰？'],['非日常・冒険','無人島に連れていくなら誰？'],['非日常・冒険','ゾンビが発生したら、合流したいのは誰？'],['非日常・冒険','RPGの世界で冒険の仲間にするなら誰？'],['非日常・冒険','逃走中に出場するなら、誰と行動したい？'],['非日常・冒険','世界一周旅行に連れていくなら誰？'],['非日常・冒険','宇宙旅行に連れていくなら誰？'],['能力・役割','一緒に会社を立ち上げるなら誰？'],['能力・役割','自分の結婚式の司会を任せるなら誰？'],['能力・役割','自分の子どもの家庭教師を任せるなら誰？'],['能力・役割','一緒に漫才コンビを組むなら誰？'],['能力・役割','文化祭で一緒に出店するなら誰？'],['能力・役割','謎解き大会でチームを組むなら誰？'],['好奇心・関係性','1日だけ入れ替わってみたいのは誰？'],['好奇心・関係性','脳内を覗いてみたいのは誰？'],['好奇心・関係性','子どもの頃の姿を見てみたいのは誰？'],['好奇心・関係性','10年後の姿が気になるのは誰？'],['好奇心・関係性','もっと話してみたいメンバーは誰？'],['好奇心・関係性','新しい趣味を教えてもらうなら誰？'],['クセの強い妄想','自分が犬になったら、誰に飼われたい？'],['クセの強い妄想','自分が幽霊になったら、誰の家に住み着きたい？'],['クセの強い妄想','宇宙人に地球人代表として紹介するなら誰？'],['クセの強い妄想','宝くじで1億円当たったら、誰に報告したい？'],['クセの強い妄想','自分の人生を映画化するなら、自分役を演じてほしいのは誰？'],['クセの強い妄想','自分の偽物が現れたら、見破ってくれそうなのは誰？']].map((x,i)=>({id:`q${i+1}`,category:x[0],text:x[1],enabled:true}));
-const defaults={members:baseMembers,questions:qs,settings:{rounds:5,time:60,absent:false,repeatTarget:false,repeatQuestion:false,memberPoint:20,rankPoint:10,perfectBonus:10,bgm:true,sfx:true,animations:true},game:null};
+const defaults={members:baseMembers,questions:qs,settings:{rounds:5,time:60,absent:false,repeatTarget:false,repeatQuestion:false,...oddsDefaults,bgm:true,sfx:true,animations:true},game:null};
 let data=load(), page=new URLSearchParams(location.search).get('view')||'home', tick=null;
 function load(){try{return Object.assign(structuredClone(defaults),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch{return structuredClone(defaults)}}
 const revealAudio=createRevealAudio();
@@ -15,6 +16,14 @@ let revealUnlockAt=0;
 let lastSaved=localStorage.getItem(KEY);
 
 function save(){
+  const game=data.game;
+  if(game&&!game.odds&&!game.scored&&(isAnswerPhase(game)||game.phase==='reveal')){
+    const locked=lockOdds(game.teams,data.settings);
+    if(locked){
+      game.odds={...locked,id:crypto.randomUUID()};
+      game.timerRunning=false;
+    }
+  }
   lastSaved=JSON.stringify(data);
   localStorage.setItem(KEY,lastSaved);
   channel?.postMessage({type:'sync'});
@@ -102,8 +111,11 @@ function render(){
   const pages={home,setup,members:membersPage,questions:questionsPage,settings:settingsPage,
     help:helpPage,host:hostPage,game:gamePage,approval:approvalPage};
   $('#app').innerHTML=(Object.hasOwn(pages,page)?pages[page]:home)();
+  const oddsBoard=$('.odds-board.is-settling');
+  if(oddsBoard)spinOdds(oddsBoard);
   bind();
   bindMemberAdd();
+  if(page==='host')bindRoundControls();
   if(page==='game')bindRevealAudio();
   if(page==='host'&&G())bindHostSettings();
   if(page==='host'||page==='approval'){
@@ -123,9 +135,23 @@ function balanced(ids,n){const sorted=ids.map(M).sort((a,b)=>a.order-b.order),ou
 function newGame(){const rounds=+$('#rounds').value,time=+$('#time').value;data.settings.rounds=rounds;data.settings.time=time;data.game={participants:[...setupState.selected],teams:setupState.teams.map((t,i)=>({...t,score:0,answers:[],stats:{hits:0,perfect:0,trifecta:0,bestRise:0},rank:i+1})),round:1,totalRounds:rounds,phase:'target',target:null,question:null,truth:[],revealed:0,timeLeft:time,timerRunning:false,usedTargets:[],usedQuestions:[],history:[],scored:false};save();page='host';render();setTimeout(()=>window.open('./?view=game','nexus-game','width=1280,height=760'),200)}
 function gameHeader(){const g=G();return `<header class="stage-head"><div class="round">ROUND ${g.round} / ${g.totalRounds}</div><div class="category">${phaseName(g.phase)}</div><div class="score-strip">${g.teams.map(t=>`<span class="score-pill" style="--team:${t.color}">${esc(t.name)} ${t.score}pt</span>`).join('')}</div></header>`}
 function phaseName(p){return ({target:'対象者抽選',question:'お題抽選',truth:'洞察タイム',predict:'洞察タイム',reveal:'正解発表',summary:'ラウンド結果',final:'FINAL RESULT'})[p]||p}
-function publicStage(){const g=G();if(!g)return `<div><h2>進行中のゲームはありません</h2></div>`;if(g.phase==='target')return `<div><div class="kicker">今回のターゲット</div>${g.target?`<div class="target">${M(g.target).emoji||'👤'}</div><div class="target-name">${esc(M(g.target).name)}</div>`:`<div class="target">🎰</div><div class="target-name">抽選スタンバイ</div>`}</div>`;if(g.phase==='question')return `<div>${g.question?`<span class="category">${esc(Q(g.question).category)}</span><div class="question">${esc(M(g.target).name)}なら…<br>${esc(Q(g.question).text)}</div><h2>本人が選ぶTOP3を予想せよ！</h2>`:`<div class="target">🎴</div><div class="target-name">お題抽選</div>`}</div>`;if(isAnswerPhase(g))return `<div><div class="target-name">${labelForTarget(g)}</div><div class="question">${esc(Q(g.question).text)}</div><div class="timer ${g.timeLeft<=10?'danger':g.timeLeft<=30?'warn':''}">${g.timeLeft===0&&!data.settings.time?'∞':fmt(g.timeLeft)}</div><div class="ready-grid"><div class="ready ${truthLocked(g)?'on':''}">${truthLocked(g)?'✓ ':''}本人回答</div>${g.teams.map(t=>`<div class="ready ${t.answers.length===3?'on':''}">${t.answers.length===3?'✓ ':''}${esc(t.name)}</div>`).join('')}</div></div>`;if(g.phase==='reveal')return renderReveal(g,M,flipRank);if(g.phase==='summary')return `<div style="width:100%"><h2>ROUND ${g.round} RESULT</h2>${ranking(g.teams)}</div>`;return finalStage(g)}
+function publicStage(){const g=G();if(!g)return `<div><h2>進行中のゲームはありません</h2></div>`;if(g.phase==='target')return `<div><div class="kicker">今回のターゲット</div>${g.target?`<div class="target">${M(g.target).emoji||'👤'}</div><div class="target-name">${esc(M(g.target).name)}</div>`:`<div class="target">🎰</div><div class="target-name">抽選スタンバイ</div>`}</div>`;if(g.phase==='question')return `<div>${g.question?`<span class="category">${esc(Q(g.question).category)}</span><div class="question">${esc(M(g.target).name)}なら…<br>${esc(Q(g.question).text)}</div><h2>本人が選ぶTOP3を予想せよ！</h2>`:`<div class="target">🎴</div><div class="target-name">お題抽選</div>`}</div>`;if(isAnswerPhase(g)&&g.odds)return oddsStage(g);if(isAnswerPhase(g))return `<div><div class="target-name">${labelForTarget(g)}</div><div class="question">${esc(Q(g.question).text)}</div><div class="timer ${g.timeLeft<=10?'danger':g.timeLeft<=30?'warn':''}">${g.timeLeft===0&&!data.settings.time?'∞':fmt(g.timeLeft)}</div><div class="ready-grid"><div class="ready ${truthLocked(g)?'on':''}">${truthLocked(g)?'✓ ':''}本人回答</div>${g.teams.map(t=>`<div class="ready ${t.answers.length===3?'on':''}">${t.answers.length===3?'✓ ':''}${esc(t.name)}</div>`).join('')}</div></div>`;if(g.phase==='reveal')return renderReveal(g,M,flipRank);if(g.phase==='summary')return `<div style="width:100%"><h2>ROUND ${g.round} RESULT</h2>${ranking(g.teams)}</div>`;return finalStage(g)}
 function ranking(teams){const sorted=rankTeams(teams);return `<div class="rank-list">${sorted.map((t,i)=>`<div class="rank-row" style="--team:${t.color}"><span>${rankOf(sorted,t)}位</span><span>${esc(t.name)}</span><strong>${t.score} pt</strong></div>`).join('')}</div>`}
-function finalStage(g){const sorted=rankTeams(g.teams),winner=sorted.filter(t=>t.score===sorted[0].score),max=k=>Math.max(...g.teams.map(t=>t.stats[k])),award=(k,n)=>max(k)>0?`<span class="category">${n}: ${g.teams.filter(t=>t.stats[k]===max(k)).map(t=>esc(t.name)).join('・')}</span>`:'';return `<div class="confetti"></div><div style="width:100%"><div class="kicker">FINAL RESULT</div><h1 class="hero-title">${winner.map(t=>esc(t.name)).join(' & ')}</h1><h2>🏆 NEXUS 洞察王 🏆</h2><div class="stack" style="justify-content:center;margin:10px">${award('perfect','三連単王')}${award('trifecta','三連複王')}${award('bestRise','大逆転賞')}</div>${ranking(sorted)}</div>`}
+function finalStage(g){const sorted=rankTeams(g.teams),winner=sorted.filter(t=>t.score===sorted[0].score),records=oddsAwards(g.history),max=k=>Math.max(...g.teams.map(t=>t.stats[k])),award=(k,n)=>max(k)>0?`<span class="category">${n}: ${g.teams.filter(t=>t.stats[k]===max(k)).map(t=>esc(t.name)).join('・')}</span>`:'';return `<div class="confetti"></div><div style="width:100%"><div class="kicker">FINAL RESULT</div><h1 class="hero-title">${winner.map(t=>esc(t.name)).join(' & ')}</h1><h2>🏆 NEXUS 洞察王 🏆</h2><div class="stack" style="justify-content:center;margin:10px">${award('perfect','三連単王')}${award('trifecta','三連複王')}${award('bestRise','大逆転賞')}${renderOddsAwards(g.teams,records)}</div>${ranking(sorted)}</div>`}
+function renderOddsAwards(teams, records){
+  return [['solo','大穴王'],['highest','高配当王'],['contrarian','逆張り王']].map(([key,label])=>{
+    const best=Math.max(0,...[...records.values()].map(record=>record[key]));
+    if(!best)return '';
+    const winners=teams.filter(team=>records.get(team.id)?.[key]===best);
+    return `<span class="category">${label}　${winners.map(team=>esc(team.name)).join('・')}</span>`;
+  }).join('');
+}
+let shownOdds;
+function oddsStage(game){
+  const animate=shownOdds!==game.odds.id&&animateReveal();
+  shownOdds=game.odds.id;
+  return renderOddsBoard(game,M,animate);
+}
 function gamePage(){
   const game=G();
   return shell(`${game?gameHeader():''}
@@ -177,7 +203,8 @@ function hostDrawPanel(game){
   const target=M(game.target);
   const question=Q(game.question);
   const hasResult=Boolean(drawingTarget?target:question);
-  const canDraw=drawingTarget?game.participants.some(id=>M(id)):data.questions.some(entry=>entry.enabled);
+  const candidates=drawingTarget?targetPool(game):questionPool(game);
+  const canDraw=candidates.length>0;
   const kind=drawingTarget?'対象者':'お題';
   return `<section class="host-draw" aria-labelledby="host-draw-title">
     <header class="host-draw-heading">
@@ -196,6 +223,14 @@ function hostDrawPanel(game){
       <button class="btn ${hasResult?'':'primary'}" ${drawingTarget?'data-draw-target':'data-draw-question'} ${canDraw?'':'disabled'}>${hasResult?'再抽選':`${kind}を抽選`}</button>
       ${hasResult?`<button class="btn primary" data-next-phase>${drawingTarget?'この人で決定':'このお題で決定'}</button>`:''}
     </div>
+    ${canDraw?`<details class="manual-draw">
+      <summary>${kind}を手動で選ぶ</summary>
+      <label class="field">${kind}<select data-manual-pick>
+        <option value="">候補を選択</option>
+        ${candidates.map(entry=>`<option value="${esc(entry.id)}">${drawingTarget?answerName(entry.id):`${esc(entry.category)} · ${esc(entry.text)}`}</option>`).join('')}
+      </select></label>
+      <button class="btn small" data-apply-pick>選んだ${kind}を表示</button>
+    </details>`:''}
   </section>`;
 }
 
@@ -250,12 +285,13 @@ function labelForTarget(g){
 }
 function hostStage(g){
   if(!isAnswerPhase(g))return publicStage();
+  if(g.odds&&!usesManualEntry(g))return oddsStage(g);
   if(!usesManualEntry(g))return teamRosters(g);
   const answers=currentAnswers(g);
   return `<div style="width:100%">
     <h3>${labelForTarget(g)} · ${esc(Q(g.question).text)}</h3>
     <div class="rank-slots">${[0,1,2].map(i=>`<div class="rank-slot"><span>${i+1}位</span><strong>${answerName(answers[i])}</strong></div>`).join('')}</div>
-    <div class="grid members">${candidateMembers(g).map(m=>memberCard(m,answers.includes(m.id),activeTeam===-1&&truthLocked(g))).join('')}</div>
+    <div class="grid members">${candidateMembers(g).map(m=>memberCard(m,answers.includes(m.id),inputLocked(g))).join('')}</div>
   </div>`;
 }
 let activeTeam=-1;
@@ -267,7 +303,7 @@ function truthLocked(game){
   return game.truthConfirmed??(game.phase==='predict'&&game.truth.length===3);
 }
 function readyToReveal(game){
-  return truthLocked(game)&&game.truth.length===3&&game.teams.every(team=>team.answers.length===3);
+  return truthLocked(game)&&game.truth.length===3&&allTeamsAnswered(game.teams);
 }
 function currentAnswers(game){
   return activeTeam===-1?game.truth:game.teams[activeTeam].answers;
@@ -277,12 +313,13 @@ function answerName(id){
   return member?esc([member.emoji,member.name].filter(Boolean).join(' ')):'—';
 }
 function candidateMembers(g){return (data.settings.absent?data.members:data.members.filter(m=>g.participants.includes(m.id))).filter(m=>m.id!==g.target)}
-function hostActions(g){if(isAnswerPhase(g))return answerActions(g);if(g.phase==='reveal')return `<h3>正解発表</h3><button class="btn primary" data-reveal ${g.revealed>=3||revealIsBusy()?'disabled':''}>${g.revealed>=3?'全て発表済み':`${3-g.revealed}位をめくる`}</button><button class="btn" data-next-phase ${g.revealed>=3&&!revealIsBusy()?'':'disabled'}>得点・ランキングへ</button>`;if(g.phase==='summary')return `<h3>ラウンド終了</h3><p>本人に選んだ理由を聞いてみましょう。</p><button class="btn primary" data-next-phase>${g.round>=g.totalRounds?'最終結果へ':'次のラウンドへ'}</button><button class="btn danger" data-redo>このラウンドをやり直す</button>`;return `<h3>ゲーム終了</h3><button class="btn" data-go="home">タイトルへ</button><button class="btn danger" data-new-reset>新しいゲーム</button>`}
+function hostActions(g){if(isAnswerPhase(g))return answerActions(g);if(g.phase==='reveal')return `<h3>正解発表</h3><button class="btn primary" data-reveal ${g.revealed>=3||revealIsBusy()?'disabled':''}>${g.revealed>=3?'全て発表済み':`${3-g.revealed}位をめくる`}</button><button class="btn" data-next-phase ${g.revealed>=3&&!revealIsBusy()?'':'disabled'}>得点・ランキングへ</button>${g.revealed===0&&g.odds?'<button class="btn" data-unlock-odds>回答確定を解除</button>':''}`;if(g.phase==='summary')return `<h3>ラウンド終了</h3><p>本人に選んだ理由を聞いてみましょう。</p><button class="btn primary" data-next-phase>${g.round>=g.totalRounds?'最終結果へ':'次のラウンドへ'}</button>${g.round>=g.totalRounds?'<button class="btn" data-add-round>ラウンドを追加</button>':''}<button class="btn danger" data-redo>このラウンドをやり直す</button>`;return `<h3>ゲーム終了</h3><button class="btn primary" data-rematch>同じメンバーでもう一度</button><button class="btn" data-add-round>ラウンドを追加</button><button class="btn" data-go="home">タイトルへ</button><button class="btn danger" data-new-reset>新しいゲーム</button>`}
 function answerActions(game){
   const isTruth=activeTeam===-1;
-  const locked=isTruth&&truthLocked(game);
+  const locked=inputLocked(game);
   return `<h3>回答の進行</h3>
-    <button class="btn small" data-toggle-manual>${usesManualEntry(game)?'チーム名簿に戻る':'司会者が手入力する'}</button>
+    <button class="btn small" data-toggle-manual>${usesManualEntry(game)?(game.odds?'オッズ表示に戻る':'チーム名簿に戻る'):'司会者が手入力する'}</button>
+    ${game.odds?`<p class="host-team-status is-confirmed">投票締切！</p><button class="btn small" data-unlock-odds>回答確定を解除</button>`:''}
     ${usesManualEntry(game)?`
     <label class="field">入力先<select id="activeTeam">
       <option value="-1" ${isTruth?'selected':''}>本人の回答${truthLocked(game)?' ✓':''}</option>
@@ -292,18 +329,148 @@ function answerActions(game){
       <button class="btn small" data-reset-answer ${locked?'disabled':''}>回答リセット</button>
       ${isTruth?`<button class="btn" data-confirm-truth ${game.truth.length===3?'':'disabled'}>${locked?'本人の回答を修正':'本人の回答を確定'}</button>`:''}
     </div>`:''}
-    <div class="stack" style="margin:14px 0">
+    ${!game.odds?`<div class="stack" style="margin:14px 0">
       <button class="btn small" data-timer>${game.timerRunning?'一時停止':'開始 / 再開'}</button>
       <button class="btn small" data-add-time>+30秒</button>
-    </div>
+    </div>`:''}
     <button class="btn primary" data-next-phase ${readyToReveal(game)?'':'disabled'}>正解発表へ</button>`;
 }
-function drawTarget(){const g=G(),pool=g.participants.filter(id=>data.settings.repeatTarget||!g.usedTargets.includes(id));g.target=(pool.length?pool:g.participants)[Math.floor(Math.random()*(pool.length||g.participants.length))];save();render();toast('ターゲット決定！')}
-function drawQuestion(){const g=G(),enabled=data.questions.filter(q=>q.enabled),pool=enabled.filter(q=>data.settings.repeatQuestion||!g.usedQuestions.includes(q.id));const list=pool.length?pool:enabled;g.question=list[Math.floor(Math.random()*list.length)].id;save();render();toast('お題決定！')}
-function nextPhase(){const g=G();if(g.phase==='target'){if(!g.usedTargets.includes(g.target))g.usedTargets.push(g.target);g.phase='question'}else if(g.phase==='question'){if(!g.usedQuestions.includes(g.question))g.usedQuestions.push(g.question);g.phase='predict';g.answerSession=crypto.randomUUID();g.truthConfirmed=false;activeTeam=-1;g.timeLeft=data.settings.time;g.timerRunning=false}else if(isAnswerPhase(g)){if(!readyToReveal(g))return;g.timerRunning=false;g.phase='reveal';g.revealed=0}else if(g.phase==='reveal'){scoreRound();g.phase='summary'}else if(g.phase==='summary'){if(g.round>=g.totalRounds)g.phase='final';else{g.round++;Object.assign(g,{phase:'target',target:null,question:null,truth:[],revealed:0,timeLeft:data.settings.time,timerRunning:false,scored:false});g.teams.forEach(t=>t.answers=[])} }save();render()}
-function chooseMember(id){const g=G();if(activeTeam===-1&&truthLocked(g))return;const arr=currentAnswers(g),idx=arr.indexOf(id);if(idx>=0)arr.splice(idx,1);else if(arr.length<3)arr.push(id);save();render()}
-function scoreOne(truth,guess){let hits=0,ranks=0;guess.forEach((id,i)=>{if(truth.includes(id))hits++;if(truth[i]===id)ranks++});const perfect=ranks===3;return {hits,ranks,perfect,points:hits*data.settings.memberPoint+ranks*data.settings.rankPoint+(perfect?data.settings.perfectBonus:0)}}
-function scoreRound(){const g=G();if(g.scored)return;const before=rankTeams(g.teams).map(t=>t.id);g.teams.forEach(t=>{const s=scoreOne(g.truth,t.answers);t.score+=s.points;t.stats.hits+=s.hits;t.stats.perfect+=s.perfect?1:0;t.stats.trifecta+=s.hits===3?1:0;t.last=s});const after=rankTeams(g.teams).map(t=>t.id);g.teams.forEach(t=>t.stats.bestRise=Math.max(t.stats.bestRise,before.indexOf(t.id)-after.indexOf(t.id)));g.history.push({round:g.round,target:g.target,question:g.question,truth:[...g.truth],results:g.teams.map(t=>({id:t.id,answers:[...t.answers],...t.last}))});g.scored=true}
+function targetPool(game){
+  const members=game.participants.map(M).filter(Boolean);
+  const unused=members.filter(member=>!game.usedTargets.includes(member.id));
+  return data.settings.repeatTarget||!unused.length?members:unused;
+}
+function questionPool(game){
+  const questions=data.questions.filter(question=>question.enabled);
+  const unused=questions.filter(question=>!game.usedQuestions.includes(question.id));
+  return data.settings.repeatQuestion||!unused.length?questions:unused;
+}
+function applyDraw(game, id){
+  if(game.phase==='target')game.target=id;
+  else if(game.phase==='question')game.question=id;
+  else return;
+  save();
+  render();
+}
+function drawRandom(){
+  const game=G();
+  const pool=game.phase==='target'?targetPool(game):questionPool(game);
+  if(pool.length)applyDraw(game,pool[Math.floor(Math.random()*pool.length)].id);
+}
+function resetRound(game){
+  Object.assign(game,{phase:'target',target:null,question:null,truth:[],truthConfirmed:false,odds:null,
+    revealed:0,timeLeft:data.settings.time,timerRunning:false,scored:false});
+  for(const team of game.teams)team.answers=[];
+}
+function nextPhase(){
+  const game=G();
+  switch(game.phase){
+    case 'target':
+      if(!M(game.target))return;
+      if(!game.usedTargets.includes(game.target))game.usedTargets.push(game.target);
+      game.phase='question';
+      break;
+    case 'question':
+      if(!Q(game.question))return;
+      if(!game.usedQuestions.includes(game.question))game.usedQuestions.push(game.question);
+      Object.assign(game,{phase:'predict',answerSession:crypto.randomUUID(),truthConfirmed:false,timeLeft:data.settings.time,timerRunning:false});
+      activeTeam=-1;
+      break;
+    case 'truth':
+    case 'predict':
+      if(!readyToReveal(game))return;
+      if(!game.odds){
+        save();
+        render();
+        return;
+      }
+      Object.assign(game,{phase:'reveal',revealed:0,timerRunning:false});
+      break;
+    case 'reveal':
+      if(game.revealed<3||revealIsBusy())return;
+      scoreRound(game);
+      game.phase='summary';
+      break;
+    case 'summary':
+      if(game.round>=game.totalRounds)game.phase='final';
+      else{
+        game.round++;
+        resetRound(game);
+      }
+      break;
+  }
+  save();
+  render();
+}
+function inputLocked(game){
+  return activeTeam===-1?truthLocked(game):Boolean(game.odds);
+}
+function chooseMember(id){
+  const game=G();
+  if(inputLocked(game))return;
+  const answers=currentAnswers(game);
+  const index=answers.indexOf(id);
+  if(index>=0)answers.splice(index,1);
+  else if(answers.length<3)answers.push(id);
+  save();
+  render();
+}
+function scoreRound(game){
+  if(game.scored)return;
+  game.odds??=lockOdds(game.teams,data.settings);
+  if(!game.odds)return;
+  const before=rankTeams(game.teams).map(team=>team.id);
+  const results=game.teams.map(team=>{
+    const result=payoutFor(game.truth,team.answers,game.odds);
+    team.score+=result.points;
+    team.stats.hits+=result.hits;
+    team.stats.perfect+=Number(result.perfect);
+    team.stats.trifecta+=Number(result.triple);
+    team.last=result;
+    return {id:team.id,answers:[...team.answers],...result};
+  });
+  const after=rankTeams(game.teams).map(team=>team.id);
+  for(const team of game.teams)team.stats.bestRise=Math.max(team.stats.bestRise,before.indexOf(team.id)-after.indexOf(team.id));
+  game.history.push({round:game.round,target:game.target,question:game.question,truth:[...game.truth],odds:game.odds,results});
+  game.scored=true;
+}
+function bindRoundControls(){
+  $('[data-apply-pick]')?.addEventListener('click',()=>{
+    const game=G(), id=$('[data-manual-pick]').value;
+    const pool=game.phase==='target'?targetPool(game):questionPool(game);
+    if(pool.some(entry=>entry.id===id))applyDraw(game,id);
+  });
+  $('[data-unlock-odds]')?.addEventListener('click',()=>{
+    const game=G();
+    if(!game.odds||(game.phase==='reveal'&&game.revealed>0))return;
+    if(!confirm('全チームの回答を解除し、入力し直しますか？'))return;
+    Object.assign(game,{phase:'predict',odds:null,answerSession:crypto.randomUUID(),revealed:0,timerRunning:false});
+    for(const team of game.teams)team.answers=[];
+    save();
+    render();
+  });
+  $('[data-add-round]')?.addEventListener('click',()=>{
+    const game=G();
+    if(!['summary','final'].includes(game.phase)||game.round!==game.totalRounds)return;
+    game.totalRounds++;
+    game.round++;
+    resetRound(game);
+    save();
+    render();
+  });
+  $('[data-rematch]')?.addEventListener('click',()=>{
+    const game=G();
+    if(game.phase!=='final')return;
+    Object.assign(game,{round:1,totalRounds:data.settings.rounds,history:[],usedTargets:[],usedQuestions:[]});
+    for(const team of game.teams){
+      Object.assign(team,{score:0,stats:{hits:0,perfect:0,trifecta:0,bestRise:0}});
+      delete team.last;
+    }
+    resetRound(game);
+    save();
+    render();
+  });
+}
 function rankTeams(ts){return [...ts].sort((a,b)=>b.score-a.score)}function rankOf(sorted,t){return sorted.findIndex(x=>x.score===t.score)+1}function fmt(s){return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`}
 function startTimer(){const g=G();g.timerRunning=!g.timerRunning;save();render();if(g.timerRunning)runTick()}
 function runTick(){
@@ -357,9 +524,9 @@ function bindMemberAdd(){
 }
 function membersPage(){return shell(`<div class="topbar"><h2>メンバー管理</h2><button class="btn" data-go="home">戻る</button></div>${memberAddForm()}<table class="table"><thead><tr><th>加入順</th><th>絵文字</th><th>名前</th><th></th></tr></thead><tbody>${[...data.members].sort((a,b)=>a.order-b.order).map(m=>`<tr><td><input data-edit-member="order" data-id="${m.id}" type="number" value="${m.order}" style="width:70px"></td><td><input data-edit-member="emoji" data-id="${m.id}" value="${esc(m.emoji)}" style="width:70px"></td><td><input data-edit-member="name" data-id="${m.id}" value="${esc(m.name)}"></td><td><button class="btn small danger" data-del-member="${m.id}">削除</button></td></tr>`).join('')}</tbody></table>`)}
 function questionsPage(){return shell(`<div class="topbar"><h2>お題管理</h2><button class="btn" data-go="home">戻る</button></div><table class="table"><thead><tr><th>使用</th><th>カテゴリー</th><th>お題</th><th></th></tr></thead><tbody>${data.questions.map(q=>`<tr><td><input type="checkbox" data-q-enabled="${q.id}" ${q.enabled?'checked':''}></td><td><input data-edit-q="category" data-id="${q.id}" value="${esc(q.category)}"></td><td><input data-edit-q="text" data-id="${q.id}" value="${esc(q.text)}" style="width:100%"></td><td><button class="btn small danger" data-del-q="${q.id}">削除</button></td></tr>`).join('')}</tbody></table><button class="btn primary" data-add-q>お題追加</button>`)}
-function settingsPage(){const s=data.settings;return shell(`<div class="topbar"><h2>設定</h2><button class="btn" data-go="home">戻る</button></div>${memberAddForm()}<div class="form-grid"><label class="field">メンバー一致点<input data-setting="memberPoint" type="number" value="${s.memberPoint}"></label><label class="field">順位一致点<input data-setting="rankPoint" type="number" value="${s.rankPoint}"></label><label class="field">完全一致ボーナス<input data-setting="perfectBonus" type="number" value="${s.perfectBonus}"></label><label class="field">標準制限時間<input data-setting="time" type="number" value="${s.time}"></label></div><div class="grid" style="margin-top:20px">${[['absent','回答候補に欠席者を含める'],['repeatTarget','対象メンバーの重複を許可'],['repeatQuestion','お題の重複を許可'],['bgm','BGM'],['sfx','効果音'],['animations','アニメーション']].map(([k,l])=>`<label><input type="checkbox" data-setting="${k}" ${s[k]?'checked':''}> ${l}</label>`).join('')}</div>`)}
-function helpPage(){return shell(`<div class="topbar"><h2>遊び方</h2><button class="btn" data-go="home">戻る</button></div><ol style="font-size:1.15rem;line-height:1.8"><li>参加者を選び、加入時期が偏らないチームを作ります。</li><li>抽選された対象者とお題に対して、本人が選ぶTOP3を各チームで予想します。</li><li>メンバー一致は1人20点、順位一致はさらに10点。三連単完全一致で100点です。</li><li>司会者画面で回答を登録し、ゲーム画面だけをDiscordで共有してください。</li><li>正解は3位、2位、1位の順に発表。最終得点が一番高いチームが洞察王です。</li></ol><div class="notice">ゲーム状態はこのブラウザに自動保存されます。</div>`)}
-function bind(){document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));document.querySelectorAll('[data-mid]').forEach(b=>b.onclick=()=>{if(page==='setup'){setupState.selected.has(b.dataset.mid)?setupState.selected.delete(b.dataset.mid):setupState.selected.add(b.dataset.mid);render()}else if(page==='host'&&['truth','predict'].includes(G().phase))chooseMember(b.dataset.mid)});$('[data-all]')?.addEventListener('click',e=>{setupState.selected=e.currentTarget.dataset.all==='1'?new Set(data.members.map(m=>m.id)):new Set();render()});$('[data-setup-next]')?.addEventListener('click',()=>{setupState.step=2;render()});document.querySelectorAll('[data-setup-back]').forEach(b=>b.onclick=()=>{setupState.step=Math.max(1,setupState.step-1);render()});$('#teamCount')?.addEventListener('change',e=>{setupState.teamCount=+e.target.value;render()});$('[data-make-teams]')?.addEventListener('click',()=>{const names=[...document.querySelectorAll('.teamname')].map(x=>x.value),colors=[...document.querySelectorAll('.teamcolor')].map(x=>x.value),parts=balanced([...setupState.selected],setupState.teamCount);setupState.teams=parts.map((members,i)=>({id:`t${Date.now()}-${i}`,name:names[i],color:colors[i],members}));setupState.step=3;render();toast('TEAM COMPLETE!')});$('[data-remake]')?.addEventListener('click',()=>{const p=balanced([...setupState.selected],setupState.teamCount);setupState.teams.forEach((t,i)=>t.members=p[i]);render()});$('[data-start-game]')?.addEventListener('click',newGame);$('[data-open-game]')?.addEventListener('click',()=>window.open('./?view=game','nexus-game','width=1280,height=760'));$('[data-full]')?.addEventListener('click',()=>document.documentElement.requestFullscreen?.());$('[data-draw-target]')?.addEventListener('click',drawTarget);$('[data-draw-question]')?.addEventListener('click',drawQuestion);document.querySelectorAll('[data-next-phase]').forEach(b=>b.onclick=nextPhase);$('[data-reveal]')?.addEventListener('click',revealNext);$('[data-timer]')?.addEventListener('click',startTimer);$('[data-add-time]')?.addEventListener('click',()=>{G().timeLeft+=30;save();render()});$('#activeTeam')?.addEventListener('change',e=>{activeTeam=+e.target.value;render()});$('[data-reset-answer]')?.addEventListener('click',()=>{const game=G();if(activeTeam===-1&&truthLocked(game))return;currentAnswers(game).length=0;save();render()});$('[data-confirm-truth]')?.addEventListener('click',()=>{const game=G();if(game.truth.length!==3)return;game.truthConfirmed=!truthLocked(game);save();render()});$('[data-redo]')?.addEventListener('click',()=>{const g=G(),h=g.history.pop();if(h){h.results.forEach(r=>{const t=g.teams.find(x=>x.id===r.id);t.score-=r.points;t.stats.hits-=r.hits;t.stats.perfect-=r.perfect?1:0;t.stats.trifecta-=r.hits===3?1:0});}Object.assign(g,{phase:'predict',answerSession:crypto.randomUUID(),truth:[],truthConfirmed:false,revealed:0,scored:false,timeLeft:data.settings.time,timerRunning:false});g.teams.forEach(t=>t.answers=[]);activeTeam=-1;save();render()});$('[data-new-reset]')?.addEventListener('click',()=>{if(confirm('現在のゲームを終了して新しく始めますか？')){data.game=null;save();go('setup')}});document.querySelectorAll('[data-del-member]').forEach(b=>b.onclick=()=>{data.members=data.members.filter(m=>m.id!==b.dataset.delMember);save();render()});document.querySelectorAll('[data-edit-member]').forEach(i=>i.onchange=()=>{M(i.dataset.id)[i.dataset.editMember]=i.dataset.editMember==='order'?+i.value:i.value;save()});$('[data-add-q]')?.addEventListener('click',()=>{data.questions.push({id:`q${crypto.randomUUID()}`,category:'新カテゴリー',text:'新しいお題',enabled:true});save();render()});document.querySelectorAll('[data-del-q]').forEach(b=>b.onclick=()=>{data.questions=data.questions.filter(q=>q.id!==b.dataset.delQ);save();render()});document.querySelectorAll('[data-edit-q]').forEach(i=>i.onchange=()=>{Q(i.dataset.id)[i.dataset.editQ]=i.value;save()});document.querySelectorAll('[data-q-enabled]').forEach(i=>i.onchange=()=>{Q(i.dataset.qEnabled).enabled=i.checked;save()});document.querySelectorAll('[data-setting]').forEach(i=>i.onchange=()=>{data.settings[i.dataset.setting]=i.type==='checkbox'?i.checked:+i.value;save()});if(page==='host'&&G()?.timerRunning)runTick()}
+function settingsPage(){const s=data.settings;return shell(`<div class="topbar"><h2>設定</h2><button class="btn" data-go="home">戻る</button></div>${memberAddForm()}<div class="form-grid">${[['oddsMemberPoint','メンバー一致の基礎点'],['oddsRankPoint','順位一致の基礎点'],['oddsTripleBonus','三連複ボーナス'],['oddsPerfectBonus','三連単ボーナス']].map(([key,label])=>`<label class="field">${label}<input data-setting="${key}" type="number" min="0" step="1" value="${s[key]??oddsDefaults[key]}"></label>`).join('')}<label class="field">オッズ上限<input data-setting="oddsCap" type="number" min="1" step="0.01" placeholder="上限なし" value="${s.oddsCap??''}"></label><label class="field">標準制限時間<input data-setting="time" type="number" value="${s.time}"></label></div><div class="grid" style="margin-top:20px">${[['absent','回答候補に欠席者を含める'],['repeatTarget','対象メンバーの重複を許可'],['repeatQuestion','お題の重複を許可'],['bgm','BGM'],['sfx','効果音'],['animations','アニメーション']].map(([k,l])=>`<label><input type="checkbox" data-setting="${k}" ${s[k]?'checked':''}> ${l}</label>`).join('')}</div>`)}
+function helpPage(){return shell(`<div class="topbar"><h2>遊び方</h2><button class="btn" data-go="home">戻る</button></div><ol style="font-size:1.15rem;line-height:1.8"><li>参加者を選び、加入時期が偏らないチームを作ります。</li><li>抽選された対象者とお題に対して、本人が選ぶTOP3を各チームで予想します。</li><li>全チームの予想からオッズが決まります。メンバー一致と順位一致の配当に、三連複・三連単のボーナスを加算します。</li><li>司会者画面で回答を登録し、ゲーム画面だけをDiscordで共有してください。</li><li>正解は3位、2位、1位の順に発表。最終得点が一番高いチームが洞察王です。</li></ol><div class="notice">ゲーム状態はこのブラウザに自動保存されます。</div>`)}
+function bind(){document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));document.querySelectorAll('[data-mid]').forEach(b=>b.onclick=()=>{if(page==='setup'){setupState.selected.has(b.dataset.mid)?setupState.selected.delete(b.dataset.mid):setupState.selected.add(b.dataset.mid);render()}else if(page==='host'&&['truth','predict'].includes(G().phase))chooseMember(b.dataset.mid)});document.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{setupState.selected=b.dataset.all==='1'?new Set(data.members.map(m=>m.id)):new Set();render()});$('[data-setup-next]')?.addEventListener('click',()=>{setupState.step=2;render()});document.querySelectorAll('[data-setup-back]').forEach(b=>b.onclick=()=>{setupState.step=Math.max(1,setupState.step-1);render()});$('#teamCount')?.addEventListener('change',e=>{setupState.teamCount=+e.target.value;render()});$('[data-make-teams]')?.addEventListener('click',()=>{const names=[...document.querySelectorAll('.teamname')].map(x=>x.value),colors=[...document.querySelectorAll('.teamcolor')].map(x=>x.value),parts=balanced([...setupState.selected],setupState.teamCount);setupState.teams=parts.map((members,i)=>({id:`t${Date.now()}-${i}`,name:names[i],color:colors[i],members}));setupState.step=3;render();toast('TEAM COMPLETE!')});$('[data-remake]')?.addEventListener('click',()=>{const p=balanced([...setupState.selected],setupState.teamCount);setupState.teams.forEach((t,i)=>t.members=p[i]);render()});$('[data-start-game]')?.addEventListener('click',newGame);$('[data-open-game]')?.addEventListener('click',()=>window.open('./?view=game','nexus-game','width=1280,height=760'));$('[data-full]')?.addEventListener('click',()=>document.documentElement.requestFullscreen?.());$('[data-draw-target]')?.addEventListener('click',drawRandom);$('[data-draw-question]')?.addEventListener('click',drawRandom);document.querySelectorAll('[data-next-phase]').forEach(b=>b.onclick=nextPhase);$('[data-reveal]')?.addEventListener('click',revealNext);$('[data-timer]')?.addEventListener('click',startTimer);$('[data-add-time]')?.addEventListener('click',()=>{G().timeLeft+=30;save();render()});$('#activeTeam')?.addEventListener('change',e=>{activeTeam=+e.target.value;render()});$('[data-reset-answer]')?.addEventListener('click',()=>{const game=G();if(inputLocked(game))return;currentAnswers(game).length=0;save();render()});$('[data-confirm-truth]')?.addEventListener('click',()=>{const game=G();if(game.truth.length!==3)return;game.truthConfirmed=!truthLocked(game);save();render()});$('[data-redo]')?.addEventListener('click',()=>{const g=G(),h=g.history.pop();if(h){h.results.forEach(r=>{const t=g.teams.find(x=>x.id===r.id);t.score-=r.points;t.stats.hits-=r.hits;t.stats.perfect-=r.perfect?1:0;t.stats.trifecta-=r.hits===3?1:0});}Object.assign(g,{phase:'predict',answerSession:crypto.randomUUID(),truth:[],truthConfirmed:false,odds:null,revealed:0,scored:false,timeLeft:data.settings.time,timerRunning:false});g.teams.forEach(t=>t.answers=[]);activeTeam=-1;save();render()});$('[data-new-reset]')?.addEventListener('click',()=>{if(confirm('現在のゲームを終了して新しく始めますか？')){data.game=null;save();go('setup')}});document.querySelectorAll('[data-del-member]').forEach(b=>b.onclick=()=>{data.members=data.members.filter(m=>m.id!==b.dataset.delMember);save();render()});document.querySelectorAll('[data-edit-member]').forEach(i=>i.onchange=()=>{M(i.dataset.id)[i.dataset.editMember]=i.dataset.editMember==='order'?+i.value:i.value;save()});$('[data-add-q]')?.addEventListener('click',()=>{data.questions.push({id:`q${crypto.randomUUID()}`,category:'新カテゴリー',text:'新しいお題',enabled:true});save();render()});document.querySelectorAll('[data-del-q]').forEach(b=>b.onclick=()=>{data.questions=data.questions.filter(q=>q.id!==b.dataset.delQ);save();render()});document.querySelectorAll('[data-edit-q]').forEach(i=>i.onchange=()=>{Q(i.dataset.id)[i.dataset.editQ]=i.value;save()});document.querySelectorAll('[data-q-enabled]').forEach(i=>i.onchange=()=>{Q(i.dataset.qEnabled).enabled=i.checked;save()});document.querySelectorAll('[data-setting]').forEach(i=>i.onchange=()=>{data.settings[i.dataset.setting]=i.type==='checkbox'?i.checked:i.dataset.setting==='oddsCap'&&i.value===''?null:+i.value;save()});if(page==='host'&&G()?.timerRunning)runTick()}
 function moveTeamMember(id,from,to){if(from===to)return;setupState.teams[from].members=setupState.teams[from].members.filter(x=>x!==id);setupState.teams[to].members.push(id);render()}
 const baseBind=bind;
 bind=()=>{baseBind();if(page==='setup'&&setupState.step===3){document.querySelectorAll('[data-from]').forEach(b=>{b.onclick=()=>moveTeamMember(b.dataset.mid,+b.dataset.from,(+b.dataset.from+1)%setupState.teams.length);b.ondragstart=e=>e.dataTransfer.setData('text/plain',JSON.stringify({id:b.dataset.mid,from:+b.dataset.from}))});document.querySelectorAll('[data-team-index]').forEach(t=>{t.ondragover=e=>e.preventDefault();t.ondrop=e=>{e.preventDefault();try{const x=JSON.parse(e.dataTransfer.getData('text/plain'));moveTeamMember(x.id,x.from,+t.dataset.teamIndex)}catch{}}})}};

@@ -125,6 +125,10 @@
 .host-draw-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .7rem; margin-top: .9rem; }
 .host-draw-controls .btn { min-width: min(100%, 9rem); min-height: 3rem; padding: .65rem 1rem; font-size: 1rem; }
 .host-draw-controls .btn.primary { background: #704091; color: #fff; }
+.manual-draw { margin-top: 1rem; }
+.manual-draw summary { cursor: pointer; font-weight: 800; }
+.manual-draw .field { margin: .65rem 0; }
+.manual-draw select { min-width: 0; width: 100%; }
 
 @media (max-width: 520px) {
   .host-draw-panel > .topbar .stack { gap: .45rem; }

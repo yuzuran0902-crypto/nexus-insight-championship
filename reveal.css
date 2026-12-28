@@ -71,3 +71,47 @@
 }
 @keyframes show-match { from { background: #fff; border-color: #d9c5e6; } }
 @keyframes show-match-label { from { opacity: 0; } }
+
+.odds-title { display: flex; justify-content: center; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.odds-title > span { padding: .2rem .6rem; border-radius: .65rem; background: #ffd94d; color: #532762; font-weight: 900; }
+.odds-title h2 { color: #643180; letter-spacing: .08em; }
+.odds-table col, .odds-table td { font-variant-numeric: tabular-nums; }
+.odds-table th:first-child { width: 29%; }
+.odds-table th:nth-child(2) { width: 15%; }
+.odds-place { font-size: .77em; white-space: nowrap; }
+.odds-popularity { display: inline-block; padding: .1rem .4rem; border-radius: .45rem; background: #eee3f6; font-size: .77em; white-space: nowrap; }
+.odds-popularity.long-shot { color: #4c2a60; background: #ffdb74; box-shadow: 0 0 .55rem #fac53daa; }
+.popularity-cell > span { display: block; font-weight: 800; white-space: nowrap; }
+.popularity-gauge { width: var(--popularity); height: .35rem; margin-top: .2rem; border-radius: .4rem; background: linear-gradient(90deg,#f05da2,#f1cd36); }
+.is-settling .popularity-gauge { animation: gauge-grow 650ms ease-out both; transform-origin: left; }
+.is-settling .odds-table tbody tr { animation: odds-sort 530ms 120ms ease-out both; }
+.is-settling .odds-title h2 { animation: odds-stamp 240ms 650ms both; }
+.is-settling .long-shot { animation: long-shot 550ms 580ms ease-out; }
+@keyframes gauge-grow { from { transform: scaleX(0); } }
+@keyframes odds-sort { from { transform: translateY(calc(clamp(-3, var(--rank-shift), 3) * 1.25rem)); opacity: .45; } }
+@keyframes odds-stamp { from { transform: scale(.83); opacity: 0; } }
+@keyframes long-shot { 40% { box-shadow: 0 0 1.35rem #ffc234; } }
+
+.reveal-payout { text-align: left; margin-top: .75rem; }
+.reveal-payout h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.reveal-payout h3 > span { display: inline-block; margin-left: .35rem; font-size: .9rem; font-weight: 700; }
+.payout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem),1fr)); gap: .45rem; }
+.payout-team { position: relative; display: grid; gap: .2rem; border: 1px solid #d9c5e6; border-radius: .55rem; padding: .4rem .55rem; background: #fff; font-size: .86rem; }
+.payout-team header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem; }
+.payout-team.hit { border-color: #5aab77; background: #e4f7e9; }
+.payout-team.big-hit { background: #fff3c0; border-color: #cb9a26; box-shadow: 0 0 .55rem #f4b42660; }
+.solo-hit, .payout-total { font-weight: 900; }
+.payout-equation { font-variant-numeric: tabular-nums; }
+.payout-bonus { font-weight: 900; color: #63367e; }
+.perfect-bonus { color: #875316; }
+.payout-fly { position: absolute; right: .6rem; top: .25rem; font-weight: 900; color: #63367e; opacity: 0; animation: payout-fly 460ms calc(var(--result-cue) + 100ms) both; }
+.is-rolling { animation: show-match-label 180ms var(--result-cue) backwards; }
+.is-rolling .payout-equation, .is-rolling .triple-bonus { animation: odds-stamp 220ms calc(var(--result-cue) + 70ms) backwards; }
+.is-rolling .perfect-bonus { animation: odds-stamp 240ms calc(var(--result-cue) + 180ms) backwards; }
+@keyframes payout-fly { 0% { transform: translateY(2rem); opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 100% { transform: translateY(-.25rem); opacity: 0; } }
+
+@media (max-width: 520px) {
+  .odds-table { font-size: .76rem; border-spacing: .1rem; }
+  .odds-table th, .odds-table td { padding: .25rem .12rem; }
+  .odds-popularity { padding-inline: .18rem; }
+}
