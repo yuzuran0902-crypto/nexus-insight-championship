@@ -68,6 +68,8 @@ function bindHostSettings(){
     if(!team?.members.includes(select.value))return;
     game.representatives??={};
     game.representatives[team.id]=select.value;
+    game.representativeEdits??={};
+    game.representativeEdits[team.id]=crypto.randomUUID();
     save();
     render();
     toast('チーム代表を変更しました');

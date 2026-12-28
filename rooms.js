@@ -25,7 +25,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
   let sent = '';
   let connected = '';
   let showInvites = false;
-  let lobbyStatus = { id: '', players: [], reps: {} };
+  let lobbyStatus = { id: '', players: [], reps: {}, edits: {} };
 
   function invite(room) {
     const link = new URL(location.href);
@@ -36,9 +36,19 @@ export function setupRooms({ game, candidates, member, question, save, render, n
 
   function representative(team) {
     const current = game();
-    const previous = lobbyStatus.id === current.online?.id ? lobbyStatus.reps[team.id] : undefined;
-    const selected = current.representatives?.[team.id] ?? previous;
+    const edit = current.representativeEdits?.[team.id];
+    const synced = lobbyStatus.id === current.online?.id && (!edit || lobbyStatus.edits[team.id] === edit);
+    const selected = synced ? lobbyStatus.reps[team.id] : current.representatives?.[team.id];
     return team.members.includes(selected) ? selected : team.members[0];
+  }
+
+  function lobbyFrom(room, result) {
+    return {
+      id: room.id,
+      players: result.players ?? [],
+      reps: result.reps ?? {},
+      edits: result.state?.representativeEdits ?? {}
+    };
   }
 
   function actingRepresentative(team) {
@@ -111,7 +121,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
             command: button.dataset.command, member: button.dataset.player
           });
           if (game()?.online?.id !== room.id) return;
-          lobbyStatus = { id: room.id, players: result.players, reps: result.reps };
+          lobbyStatus = lobbyFrom(room, result);
           render();
         } catch (error) {
           notify(error.message);
@@ -144,6 +154,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
       candidates: open ? candidates(current).map(({ id, name, emoji }) => ({ id, name, emoji })) : [],
       teams: current.teams.map(({ id, name }) => ({ id, name })),
       representatives: current.representatives ?? {},
+      representativeEdits: current.representativeEdits ?? {},
       roster: current.teams.flatMap(team => team.members.flatMap(id => {
         const person = member(id);
         return person ? [{ id, name: person.name, emoji: person.emoji, team: team.id }] : [];
@@ -176,7 +187,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
         save();
         changed = true;
       }
-      const nextLobby = { id: room.id, players: result.players ?? [], reps: result.reps ?? {} };
+      const nextLobby = lobbyFrom(room, result);
       if (JSON.stringify(lobbyStatus) !== JSON.stringify(nextLobby)) {
         lobbyStatus = nextLobby;
         changed = true;
@@ -226,6 +237,7 @@ export function startParticipant(root) {
     try { playerToken = localStorage.getItem(sessionKey); } catch {}
   }
   let chosen = '';
+  let teamChoice = '';
   let current;
   let selected = [];
   let errorMessage = '';
@@ -275,7 +287,8 @@ export function startParticipant(root) {
     if (lobby && !playerToken) return displayLobby();
     const state = current?.state;
     const role = current?.role;
-    const title = role === 'truth' ? '本人の回答' : (state?.teams.find(team => team.id === role)?.name ?? '対戦ルーム');
+    const team = current?.team;
+    const title = role === 'truth' ? '本人の回答' : (team?.name ?? state?.teams.find(team => team.id === role)?.name ?? '対戦ルーム');
     const submitted = Boolean(current?.own || state?.ready[role]);
     const available = state?.open && !submitted;
     const cards = state?.candidates ?? [];
@@ -284,6 +297,7 @@ export function startParticipant(root) {
     root.innerHTML = `<main class="shell"><section class="panel">
       <div class="topbar"><h2>${escape(title)}</h2>${state ? `<span>ROUND ${escape(state.round)}</span>` : ''}</div>
       ${current?.name ? `<p>${escape(current.name)}</p>` : ''}
+      ${team?.members.length ? participantRoster(team, label) : ''}
       ${state?.question ? `<h3>${escape(state.target)} · ${escape(state.question)}</h3>` : ''}
       ${errorMessage ? `<p class="notice" role="status">${escape(errorMessage)}</p>` : ''}
       ${state?.open ? `<div class="rank-slots">${[0, 1, 2].map(i => `<div class="rank-slot">${i + 1}位<strong>${label(cards.find(card => card.id === slots[i]))}</strong></div>`).join('')}</div>` : ''}
@@ -291,6 +305,26 @@ export function startParticipant(root) {
         <p><button class="btn primary" data-submit ${pending || selected.length !== 3 ? 'disabled' : ''}>回答を送信</button></p>`
         : `<p role="status">${participantStatus(role, submitted)}</p>`}
     </section></main>`;
+    const teamSelect = root.querySelector('[data-team-choice]');
+    const teamSubmit = root.querySelector('[data-save-team-choice]');
+    if (teamSelect && teamSubmit) {
+      teamSelect.onchange = () => {
+        teamChoice = teamSelect.value;
+        teamSubmit.disabled = teamChoice === team.assigned;
+      };
+      teamSubmit.onclick = async () => {
+        pending = true;
+        display();
+        try {
+          receive(await request(path + '/representative', playerToken, { member: teamChoice || team.assigned }));
+        } catch (error) {
+          errorMessage = error.message;
+        } finally {
+          pending = false;
+          display();
+        }
+      };
+    }
     root.querySelectorAll('[data-answer]').forEach(button => {
       button.onclick = () => {
         const choice = button.dataset.answer;
@@ -314,6 +348,20 @@ export function startParticipant(root) {
     };
   }
 
+  function participantRoster(team, label) {
+    const choice = teamChoice || team.assigned;
+    return `<section class="team roster-team" style="margin-bottom:1rem">
+      <h3>${escape(team.name)}の名簿</h3>
+      <ul>${team.members.map(person => `<li>${label(person)}
+        ${person.id === team.acting ? `<span class="roster-rep">${person.id === team.assigned ? '代表' : '代理代表'}</span>` : ''}
+      </li>`).join('')}</ul>
+      <label class="field">チーム代表<select data-team-choice ${pending ? 'disabled' : ''}>
+        ${team.members.map(person => `<option value="${escape(person.id)}" ${person.id === choice ? 'selected' : ''}>${label(person)}</option>`).join('')}
+      </select></label>
+      <p><button class="btn small" data-save-team-choice ${pending || choice === team.assigned ? 'disabled' : ''}>代表を変更</button></p>
+    </section>`;
+  }
+
   function participantStatus(role, submitted) {
     if (submitted) return '回答を受け付けました。司会者の進行をお待ちください。';
     if (role === 'pending') return '参加を申請しました。司会者の承認をお待ちください。';
@@ -323,6 +371,7 @@ export function startParticipant(root) {
 
   function receive(data) {
     if (current?.state?.key !== data.state?.key || current?.role !== data.role) selected = [];
+    if (current?.team?.assigned !== data.team?.assigned) teamChoice = '';
     current = data;
     errorMessage = '';
     const next = JSON.stringify(data);
