@@ -42,3 +42,50 @@
 
 .host-team-status.is-confirmed { background: #d2f7db; color: #185031; }
 .roster-rep { background: #fff0a9; color: #593c14; font-size: .875rem; }
+
+.host-draw-panel > .topbar { flex-wrap: wrap; }
+
+.host-draw {
+  width: min(100%, 48rem);
+  margin: clamp(1rem, 3vh, 2rem) auto 0;
+  padding: clamp(.9rem, 3vw, 2rem);
+  background: #f7effb;
+  border: 2px solid #cbb1dc;
+  border-radius: 1.25rem;
+}
+
+.host-draw-heading .round { color: #63367e; font-size: .9rem; }
+.host-draw-heading h3 { margin: .2rem 0 .45rem; font-size: clamp(1.55rem, 4vw, 2.35rem); }
+.host-draw-target { margin: 0 0 .8rem; }
+.host-draw-target strong { margin-left: .35rem; }
+
+.host-draw-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem .85rem;
+  min-height: clamp(6rem, 18vh, 12rem);
+  padding: clamp(.75rem, 2.75vw, 1.45rem);
+  border: 2px dashed #b994ce;
+  border-radius: .9rem;
+  background: #fff;
+  text-align: center;
+}
+
+.host-draw-result.is-ready { border-style: solid; border-color: #704091; }
+.host-draw-result p { margin: 0; overflow-wrap: anywhere; }
+.host-draw-icon { font-size: clamp(1.8rem, 6vw, 3.45rem); line-height: 1; }
+.host-draw-name { font-size: clamp(1.8rem, 5vw, 2.8rem); font-weight: 900; line-height: 1.2; }
+.host-draw-question { flex-basis: 100%; font-size: clamp(1.3rem, 3.4vw, 2.2rem); font-weight: 900; line-height: 1.4; }
+.host-draw-empty { font-size: 1.1rem; font-weight: 800; color: #63367e; }
+
+.host-draw-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .7rem; margin-top: .9rem; }
+.host-draw-controls .btn { min-width: min(100%, 9rem); min-height: 3rem; padding: .65rem 1rem; font-size: 1rem; }
+.host-draw-controls .btn.primary { background: #704091; color: #fff; }
+
+@media (max-width: 520px) {
+  .host-draw-panel > .topbar .stack { gap: .45rem; }
+  .host-draw-controls .btn { flex: 1 1 9rem; }
+}

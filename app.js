@@ -122,6 +122,7 @@ function usesManualEntry(game){
 function hostPage(){
   const game=G();
   if(!game)return shell('<h2>保存されたゲームはありません</h2><button class="btn" data-go="home">ホームへ</button>');
+  const drawing=game.phase==='target'||game.phase==='question';
   return shell(`<div class="topbar"><h2>司会者画面</h2><div class="stack">
     <button class="btn small" data-open-game>ゲーム画面を開く</button>
     <button class="btn small" data-go="home">ホーム</button>
@@ -134,8 +135,37 @@ function hostPage(){
         ${team.members.length?team.members.map(id=>`<option value="${esc(id)}" ${rooms.representative(team)===id?'selected':''}>${answerName(id)}</option>`).join(''):'<option>メンバーなし</option>'}
       </select></label>`).join('')}</div>
   </section>
-  ${rooms.panel()}${gameHeader()}
-  <div class="host-layout"><section class="stage">${hostStage(game)}</section><aside class="host-actions">${hostActions(game)}</aside></div>`);
+  ${rooms.panel()}
+  ${drawing?hostDrawPanel(game):`${gameHeader()}
+    <div class="host-layout"><section class="stage">${hostStage(game)}</section><aside class="host-actions">${hostActions(game)}</aside></div>`}
+  `,drawing?'host-draw-panel':'');
+}
+
+function hostDrawPanel(game){
+  const drawingTarget=game.phase==='target';
+  const target=M(game.target);
+  const question=Q(game.question);
+  const hasResult=Boolean(drawingTarget?target:question);
+  const canDraw=drawingTarget?game.participants.some(id=>M(id)):data.questions.some(entry=>entry.enabled);
+  const kind=drawingTarget?'対象者':'お題';
+  return `<section class="host-draw" aria-labelledby="host-draw-title">
+    <header class="host-draw-heading">
+      <span class="round">ROUND ${game.round} / ${game.totalRounds}</span>
+      <h3 id="host-draw-title">${kind}抽選</h3>
+      ${!drawingTarget&&target?`<p class="host-draw-target">対象者 <strong>${answerName(target.id)}</strong></p>`:''}
+    </header>
+    <div class="host-draw-result ${hasResult?'is-ready':''}">
+      ${hasResult
+        ? drawingTarget
+          ? `${target.emoji?`<span class="host-draw-icon" aria-hidden="true">${esc(target.emoji)}</span>`:''}<p class="host-draw-name">${esc(target.name)}</p>`
+          : `<span class="category">${esc(question.category)}</span><p class="host-draw-question">${esc(question.text)}</p>`
+        : `<p class="host-draw-empty">${canDraw?'抽選待ち':`抽選できる${kind}がありません。`}</p>`}
+    </div>
+    <div class="host-draw-controls">
+      <button class="btn ${hasResult?'':'primary'}" ${drawingTarget?'data-draw-target':'data-draw-question'} ${canDraw?'':'disabled'}>${hasResult?'再抽選':`${kind}を抽選`}</button>
+      ${hasResult?`<button class="btn primary" data-next-phase>${drawingTarget?'この人で決定':'このお題で決定'}</button>`:''}
+    </div>
+  </section>`;
 }
 
 function bindHostSettings(){
@@ -216,7 +246,7 @@ function answerName(id){
   return member?esc([member.emoji,member.name].filter(Boolean).join(' ')):'—';
 }
 function candidateMembers(g){return (data.settings.absent?data.members:data.members.filter(m=>g.participants.includes(m.id))).filter(m=>m.id!==g.target)}
-function hostActions(g){if(g.phase==='target')return `<h3>対象メンバー抽選</h3><button class="btn primary" data-draw-target>${g.target?'再抽選':'抽選する'}</button>${g.target?'<button class="btn" data-next-phase>この人で決定</button>':''}`;if(g.phase==='question')return `<h3>お題抽選</h3><button class="btn primary" data-draw-question>${g.question?'再抽選':'抽選する'}</button>${g.question?'<button class="btn" data-next-phase>このお題で決定</button>':''}`;if(isAnswerPhase(g))return answerActions(g);if(g.phase==='reveal')return `<h3>正解発表</h3><button class="btn primary" data-reveal ${g.revealed>=3||revealIsBusy()?'disabled':''}>${g.revealed>=3?'全て発表済み':`${3-g.revealed}位をめくる`}</button><button class="btn" data-next-phase ${g.revealed>=3&&!revealIsBusy()?'':'disabled'}>得点・ランキングへ</button>`;if(g.phase==='summary')return `<h3>ラウンド終了</h3><p>本人に選んだ理由を聞いてみましょう。</p><button class="btn primary" data-next-phase>${g.round>=g.totalRounds?'最終結果へ':'次のラウンドへ'}</button><button class="btn danger" data-redo>このラウンドをやり直す</button>`;return `<h3>ゲーム終了</h3><button class="btn" data-go="home">タイトルへ</button><button class="btn danger" data-new-reset>新しいゲーム</button>`}
+function hostActions(g){if(isAnswerPhase(g))return answerActions(g);if(g.phase==='reveal')return `<h3>正解発表</h3><button class="btn primary" data-reveal ${g.revealed>=3||revealIsBusy()?'disabled':''}>${g.revealed>=3?'全て発表済み':`${3-g.revealed}位をめくる`}</button><button class="btn" data-next-phase ${g.revealed>=3&&!revealIsBusy()?'':'disabled'}>得点・ランキングへ</button>`;if(g.phase==='summary')return `<h3>ラウンド終了</h3><p>本人に選んだ理由を聞いてみましょう。</p><button class="btn primary" data-next-phase>${g.round>=g.totalRounds?'最終結果へ':'次のラウンドへ'}</button><button class="btn danger" data-redo>このラウンドをやり直す</button>`;return `<h3>ゲーム終了</h3><button class="btn" data-go="home">タイトルへ</button><button class="btn danger" data-new-reset>新しいゲーム</button>`}
 function answerActions(game){
   const isTruth=activeTeam===-1;
   const locked=isTruth&&truthLocked(game);
