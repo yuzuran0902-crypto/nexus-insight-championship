@@ -15,7 +15,7 @@ function memberCard(m,on=false,disabled=false){return `<button class="member ${o
 function shell(body,cls=''){return `<main class="shell"><section class="panel ${cls}">${body}</section></main>`}
 function paws(){return `<div class="paw-orbit">${'<span class="paw">🐾</span>'.repeat(6)}</div>`}
 function go(p){page=p;render()}
-function render(){if(page==='join')return;clearInterval(tick);tick=null;const app=$('#app');if(page==='home')app.innerHTML=home();else if(page==='setup')app.innerHTML=setup();else if(page==='members')app.innerHTML=membersPage();else if(page==='questions')app.innerHTML=questionsPage();else if(page==='settings')app.innerHTML=settingsPage();else if(page==='help')app.innerHTML=helpPage();else if(page==='host')app.innerHTML=hostPage();else if(page==='game')app.innerHTML=gamePage();bind();if(page==='host'&&G()){rooms.bind();void rooms.sync()}}
+function render(){if(page==='join')return;clearInterval(tick);tick=null;const app=$('#app');if(page==='home')app.innerHTML=home();else if(page==='setup')app.innerHTML=setup();else if(page==='members')app.innerHTML=membersPage();else if(page==='questions')app.innerHTML=questionsPage();else if(page==='settings')app.innerHTML=settingsPage();else if(page==='help')app.innerHTML=helpPage();else if(page==='host')app.innerHTML=hostPage();else if(page==='game')app.innerHTML=gamePage();bind();if(page==='host'&&G()){bindHostSettings();rooms.bind();void rooms.sync()}}
 function home(){return shell(`${paws()}<div class="brand"><div class="kicker">TEAM INSIGHT GAME</div><h1>NEXUS<br>洞察選手権</h1></div><div class="menu"><button class="btn primary" data-go="setup">NEW GAME</button><button class="btn" data-go="host" ${G()?'':'disabled'}>CONTINUE</button><button class="btn" data-go="questions">お題管理</button><button class="btn" data-go="members">メンバー管理</button><button class="btn" data-go="settings">設定</button><button class="btn" data-go="help">遊び方</button></div>`)}
 let setupState={step:1,selected:new Set(data.members.map(m=>m.id)),teamCount:4,teams:[]};
 function setup(){if(setupState.step===1)return shell(`<div class="topbar"><h2>参加メンバー</h2><span><b>${setupState.selected.size}</b> 人参加</span></div><div class="stack"><button class="btn small" data-all="1">全員選択</button><button class="btn small" data-all="0">全解除</button></div><div class="grid members" style="margin:16px 0">${data.members.sort((a,b)=>a.order-b.order).map(m=>memberCard(m,setupState.selected.has(m.id))).join('')}</div><div class="topbar"><button class="btn" data-go="home">戻る</button><button class="btn primary" data-setup-next ${setupState.selected.size>=4?'':'disabled'}>チーム設定へ</button></div>`);
@@ -29,13 +29,81 @@ function publicStage(){const g=G();if(!g)return `<div><h2>進行中のゲーム�
 function ranking(teams){const sorted=rankTeams(teams);return `<div class="rank-list">${sorted.map((t,i)=>`<div class="rank-row" style="--team:${t.color}"><span>${rankOf(sorted,t)}位</span><span>${esc(t.name)}</span><strong>${t.score} pt</strong></div>`).join('')}</div>`}
 function finalStage(g){const sorted=rankTeams(g.teams),winner=sorted.filter(t=>t.score===sorted[0].score),max=k=>Math.max(...g.teams.map(t=>t.stats[k])),award=(k,n)=>max(k)>0?`<span class="category">${n}: ${g.teams.filter(t=>t.stats[k]===max(k)).map(t=>esc(t.name)).join('・')}</span>`:'';return `<div class="confetti"></div><div style="width:100%"><div class="kicker">FINAL RESULT</div><h1 class="hero-title">${winner.map(t=>esc(t.name)).join(' & ')}</h1><h2>🏆 NEXUS 洞察王 🏆</h2><div class="stack" style="justify-content:center;margin:10px">${award('perfect','三連単王')}${award('trifecta','三連複王')}${award('bestRise','大逆転賞')}</div>${ranking(sorted)}</div>`}
 function gamePage(){const g=G();return shell(`${g?gameHeader():''}<section class="stage">${publicStage()}</section><footer class="topbar"><span>共有用ゲーム画面</span><button class="btn small" data-full>全画面</button></footer>`,'game-panel')}
-function hostPage(){const g=G();if(!g)return shell(`<h2>保存されたゲームはありません</h2><button class="btn" data-go="home">ホームへ</button>`);return shell(`<div class="topbar"><h2>司会者画面</h2><div class="stack"><button class="btn small" data-open-game>ゲーム画面を開く</button><button class="btn small" data-go="home">ホーム</button></div></div>${rooms.panel()}${gameHeader()}<div class="host-layout"><section class="stage">${hostStage(g)}</section><aside class="host-actions">${hostActions(g)}</aside></div>`)}
+let showHostSettings=false;
+let manualRound=null;
+
+function usesManualEntry(game){
+  return manualRound===(game.answerSession??game.round);
+}
+
+function hostPage(){
+  const game=G();
+  if(!game)return shell('<h2>保存されたゲームはありません</h2><button class="btn" data-go="home">ホームへ</button>');
+  return shell(`<div class="topbar"><h2>司会者画面</h2><div class="stack">
+    <button class="btn small" data-open-game>ゲーム画面を開く</button>
+    <button class="btn small" data-go="home">ホーム</button>
+    <button class="btn small" data-host-settings aria-label="代表設定" aria-expanded="${showHostSettings}" aria-controls="host-settings">⚙</button>
+  </div></div>
+  <section id="host-settings" class="host-settings" ${showHostSettings?'':'hidden'}>
+    <h3>チーム代表</h3>
+    <div class="form-grid">${game.teams.map(team=>`<label class="field">${esc(team.name)}
+      <select data-team-representative="${esc(team.id)}" ${team.members.length?'':'disabled'}>
+        ${team.members.length?team.members.map(id=>`<option value="${esc(id)}" ${rooms.representative(team)===id?'selected':''}>${answerName(id)}</option>`).join(''):'<option>メンバーなし</option>'}
+      </select></label>`).join('')}</div>
+  </section>
+  ${rooms.panel()}${gameHeader()}
+  <div class="host-layout"><section class="stage">${hostStage(game)}</section><aside class="host-actions">${hostActions(game)}</aside></div>`);
+}
+
+function bindHostSettings(){
+  $('[data-host-settings]').onclick=()=>{
+    showHostSettings=!showHostSettings;
+    const button=$('[data-host-settings]');
+    button.setAttribute('aria-expanded',String(showHostSettings));
+    $('#host-settings').hidden=!showHostSettings;
+  };
+  document.querySelectorAll('[data-team-representative]').forEach(select=>select.onchange=()=>{
+    const game=G();
+    const team=game.teams.find(entry=>entry.id===select.dataset.teamRepresentative);
+    if(!team?.members.includes(select.value))return;
+    game.representatives??={};
+    game.representatives[team.id]=select.value;
+    save();
+    render();
+    toast('チーム代表を変更しました');
+  });
+  const manual=$('[data-toggle-manual]');
+  if(manual)manual.onclick=()=>{
+    const game=G();
+    manualRound=usesManualEntry(game)?null:(game.answerSession??game.round);
+    render();
+  };
+}
+
+function teamRosters(game){
+  return `<div class="host-roster">
+    <h3>${labelForTarget(game)} · ${esc(Q(game.question)?.text)}</h3>
+    <p class="host-truth-status">本人の回答 <strong class="host-team-status ${truthLocked(game)?'is-confirmed':''}">${truthLocked(game)?'確定！':'回答待ち'}</strong></p>
+    <div class="host-roster-grid">${game.teams.map(team=>{
+      const representative=rooms.representative(team);
+      const confirmed=team.answers.length===3;
+      return `<section class="team roster-team" style="--team:${team.color}">
+        <div class="roster-heading"><h4>${esc(team.name)}</h4>
+          <strong class="host-team-status ${confirmed?'is-confirmed':''}" role="status">${confirmed?'確定！':'回答待ち'}</strong>
+        </div>
+        <ul>${team.members.map(id=>`<li>${answerName(id)} ${id===representative?'<span class="roster-rep">代表</span>':''}</li>`).join('')}</ul>
+        ${!confirmed&&representative&&representative===game.target?`<p class="roster-note">代表が出題対象です。⚙で代理の代表を選べます。</p>`:''}
+      </section>`;
+    }).join('')}</div>
+  </div>`;
+}
 function labelForTarget(g){
   const member=M(g.target);
   return member?esc([member.emoji,member.name].filter(Boolean).join(' ')):'';
 }
 function hostStage(g){
   if(!isAnswerPhase(g))return publicStage();
+  if(!usesManualEntry(g))return teamRosters(g);
   const answers=currentAnswers(g);
   return `<div style="width:100%">
     <h3>${labelForTarget(g)} · ${esc(Q(g.question).text)}</h3>
@@ -66,7 +134,9 @@ function hostActions(g){if(g.phase==='target')return `<h3>対象メンバー抽�
 function answerActions(game){
   const isTruth=activeTeam===-1;
   const locked=isTruth&&truthLocked(game);
-  return `<h3>回答入力</h3>
+  return `<h3>回答の進行</h3>
+    <button class="btn small" data-toggle-manual>${usesManualEntry(game)?'チーム名簿に戻る':'司会者が手入力する'}</button>
+    ${usesManualEntry(game)?`
     <label class="field">入力先<select id="activeTeam">
       <option value="-1" ${isTruth?'selected':''}>本人の回答${truthLocked(game)?' ✓':''}</option>
       ${game.teams.map((team,i)=>`<option value="${i}" ${i===activeTeam?'selected':''}>${esc(team.name)}${team.answers.length===3?' ✓':''}</option>`).join('')}
@@ -74,7 +144,7 @@ function answerActions(game){
     <div class="stack" style="margin:14px 0">
       <button class="btn small" data-reset-answer ${locked?'disabled':''}>回答リセット</button>
       ${isTruth?`<button class="btn" data-confirm-truth ${game.truth.length===3?'':'disabled'}>${locked?'本人の回答を修正':'本人の回答を確定'}</button>`:''}
-    </div>
+    </div>`:''}
     <div class="stack" style="margin:14px 0">
       <button class="btn small" data-timer>${game.timerRunning?'一時停止':'開始 / 再開'}</button>
       <button class="btn small" data-add-time>+30秒</button>

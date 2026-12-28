@@ -1,0 +1,44 @@
+.host-settings {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 2px solid #c8add8;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.host-settings h3 { margin: 0 0 .75rem; }
+.host-roster { width: 100%; text-align: left; align-self: start; }
+.host-roster > h3 { margin: .75rem 0; }
+.host-truth-status { display: flex; gap: .5rem; align-items: center; }
+
+.host-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}
+
+.roster-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .6rem;
+  justify-content: space-between;
+}
+
+.roster-heading h4 { margin: 0; overflow-wrap: anywhere; }
+.roster-team ul { margin: .65rem 0 0; padding: 0; list-style: none; }
+.roster-team li { padding: .25rem 0; overflow-wrap: anywhere; }
+.roster-note { margin: .5rem 0 0; font-size: .875rem; }
+
+.host-team-status, .roster-rep {
+  display: inline-block;
+  padding: .2rem .5rem;
+  border-radius: .7rem;
+  background: #f1edf5;
+  color: #53366a;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.host-team-status.is-confirmed { background: #d2f7db; color: #185031; }
+.roster-rep { background: #fff0a9; color: #593c14; font-size: .875rem; }

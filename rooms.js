@@ -34,24 +34,29 @@ export function setupRooms({ game, candidates, member, question, save, render, n
     return link.href;
   }
 
+  function representative(team) {
+    const current = game();
+    const previous = lobbyStatus.id === current.online?.id ? lobbyStatus.reps[team.id] : undefined;
+    const selected = current.representatives?.[team.id] ?? previous;
+    return team.members.includes(selected) ? selected : team.members[0];
+  }
+
   function panel() {
     const current = game();
     if (!current.online) {
       return '<button class="btn small" data-room-create>オンラインルームを作る</button>';
     }
     const players = lobbyStatus.id === current.online.id ? lobbyStatus.players : [];
-    const reps = lobbyStatus.id === current.online.id ? lobbyStatus.reps : {};
     const pendingCount = players.filter(player => !player.approved).length;
     return `<details class="room-invites" ${showInvites ? 'open' : ''}><summary>オンライン招待リンク${pendingCount ? ` · 承認待ち ${pendingCount}人` : ''}</summary>
       <p>全員に同じリンクを送ってください。リンクは作成から24時間有効です。</p>
       <button class="btn small" data-room-link ${current.online.tokens.lobby ? '' : 'disabled'}>共通の参加リンクをコピー</button>
       ${players.length ? `<div class="grid" style="margin-top:12px">${players.map(player => {
         const team = current.teams.find(entry => entry.members.includes(player.id));
-        const representative = team && reps[team.id] === player.id;
+        const isRepresentative = team && representative(team) === player.id;
         return `<div class="stack"><strong>${escape(player.name)}</strong>
-          <span>${team ? escape(team.name) : ''} ${player.approved ? (representative ? '代表' : '参加中') : '承認待ち'}</span>
+          <span>${team ? escape(team.name) : ''} ${player.approved ? (isRepresentative ? '代表' : '参加中') : '承認待ち'}</span>
           ${!player.approved ? `<button class="btn small" data-command="approve" data-player="${escape(player.id)}">承認</button>` : ''}
-          ${player.approved && team && !representative ? `<button class="btn small" data-command="represent" data-player="${escape(player.id)}">代表にする</button>` : ''}
           <button class="btn small" data-command="remove" data-player="${escape(player.id)}">${player.approved ? '参加を解除' : '却下'}</button>
         </div>`;
       }).join('')}</div>` : '<p role="status">参加申請を待っています。</p>'}
@@ -131,6 +136,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
       question: question(current.question)?.text ?? '',
       candidates: open ? candidates(current).map(({ id, name, emoji }) => ({ id, name, emoji })) : [],
       teams: current.teams.map(({ id, name }) => ({ id, name })),
+      representatives: current.representatives ?? {},
       roster: current.teams.flatMap(team => team.members.flatMap(id => {
         const person = member(id);
         return person ? [{ id, name: person.name, emoji: person.emoji, team: team.id }] : [];
@@ -194,7 +200,7 @@ export function setupRooms({ game, candidates, member, question, save, render, n
   }
 
   setInterval(sync, pollInterval);
-  return { panel, bind, sync };
+  return { panel, bind, sync, representative };
 }
 
 export function startParticipant(root) {
