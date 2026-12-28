@@ -1,0 +1,52 @@
+.answer-reveal { width: 100%; max-width: 60rem; margin-inline: auto; }
+.answer-reveal h2 { margin: .3rem 0 .45rem; font-size: clamp(1.3rem, 3vw, 2rem); }
+.prediction-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: .25rem;
+  font-size: clamp(.9rem, 1.85vw, 1.25rem);
+}
+.prediction-table caption { font-weight: 900; padding-bottom: .2rem; }
+.prediction-table th, .prediction-table td {
+  border: 1px solid #d9c5e6;
+  border-radius: .55rem;
+  padding: .33rem .25rem;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.prediction-table thead th { background: #f1e6f8; }
+.prediction-table tbody th { background: #f8f2fc; }
+.prediction-table td.exact { border-color: #cfa233; background: #ffeda6; }
+.prediction-table td.matched { border-color: #76b68b; background: #ddf5e4; }
+.prediction-match { display: inline-block; margin-left: .25rem; font-size: .8em; font-weight: 800; }
+.prediction-table td.fresh-match { animation: show-match 280ms 280ms backwards; }
+.fresh-match .prediction-match { animation: show-match-label 140ms 280ms backwards; }
+
+.answer-deck { display: grid; grid-template-columns: repeat(3, 1fr); gap: .65rem; margin-top: .6rem; }
+.answer-flip { perspective: 650px; }
+.answer-flip-inner { display: grid; min-height: clamp(4rem, 12vh, 7rem); transform-style: preserve-3d; }
+.answer-flip.is-open .answer-flip-inner { transform: rotateY(180deg); }
+.answer-flip.is-flipping .answer-flip-inner { animation: turn-answer 560ms cubic-bezier(.3,.14,.32,1) both; }
+.answer-face {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: center;
+  gap: .12rem;
+  border: 3px solid var(--purple);
+  border-radius: .85rem;
+  padding: .3rem;
+  backface-visibility: hidden;
+}
+.answer-face span { font-size: .9rem; font-weight: 800; }
+.answer-face strong { font-size: clamp(1.05rem, 2.7vw, 2.15rem); overflow-wrap: anywhere; }
+.answer-back { background: #774496; color: #fff; }
+.answer-front { background: linear-gradient(140deg,#fff0a5,#fff,#d4f6da); transform: rotateY(180deg); }
+.game-panel:has(.answer-reveal) { overflow-y: auto; }
+@keyframes turn-answer {
+  0% { transform: rotateY(0deg); }
+  45% { transform: rotateY(80deg) scale(1.04); }
+  100% { transform: rotateY(180deg); }
+}
+@keyframes show-match { from { background: #fff; border-color: #d9c5e6; } }
+@keyframes show-match-label { from { opacity: 0; } }
