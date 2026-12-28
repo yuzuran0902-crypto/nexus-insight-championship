@@ -20,12 +20,15 @@ async function request(path, token, payload) {
   return data;
 }
 
-export function setupRooms({ game, candidates, member, question, save, render, notify, isAnswerPhase, truthLocked, isHost }) {
+export function setupRooms({ game, candidates, member, question, save, render, notify, isAnswerPhase, truthLocked, isHost, isApproval = () => false }) {
   let busy = false;
   let sent = '';
   let connected = '';
   let showInvites = false;
   let lobbyStatus = { id: '', players: [], reps: {}, edits: {} };
+  let admissionRevision = 0;
+  let admitting = false;
+  let approvalError = '';
 
   function invite(room) {
     const link = new URL(location.href);
@@ -63,21 +66,43 @@ export function setupRooms({ game, candidates, member, question, save, render, n
     if (!current.online) {
       return '<button class="btn small" data-room-create>オンラインルームを作る</button>';
     }
-    const players = lobbyStatus.id === current.online.id ? lobbyStatus.players : [];
-    const pendingCount = players.filter(player => !player.approved).length;
-    return `<details class="room-invites" ${showInvites ? 'open' : ''}><summary>オンライン招待リンク${pendingCount ? ` · 承認待ち ${pendingCount}人` : ''}</summary>
+    return `<details class="room-invites" ${showInvites ? 'open' : ''}><summary>オンライン招待リンク</summary>
       <p>全員に同じリンクを送ってください。リンクは作成から24時間有効です。</p>
       <button class="btn small" data-room-link ${current.online.tokens.lobby ? '' : 'disabled'}>共通の参加リンクをコピー</button>
-      ${players.length ? `<div class="grid" style="margin-top:12px">${players.map(player => {
+    </details>`;
+  }
+
+  function pendingCount() {
+    return lobbyStatus.id && lobbyStatus.id === game()?.online?.id
+      ? lobbyStatus.players.filter(player => !player.approved).length : 0;
+  }
+
+  function approvalPanel() {
+    const current = game();
+    if (!current?.online) return '<p>司会者画面でオンラインルームを作成すると、ここで承認できます。</p>';
+    if (approvalError) return `<p class="notice" role="status">${escape(approvalError)}</p>`;
+    if (lobbyStatus.id !== current.online.id) return '<p role="status">参加申請を取得中…</p>';
+
+    function list(players, approved) {
+      if (!players.length) return `<p role="status">${approved ? 'まだいません。' : '承認待ちの申請はありません。'}</p>`;
+      return `<ul class="approval-list">${players.map(player => {
         const team = current.teams.find(entry => entry.members.includes(player.id));
         const isRepresentative = team && actingRepresentative(team) === player.id;
-        return `<div class="stack"><strong>${escape(player.name)}</strong>
-          <span>${team ? escape(team.name) : ''} ${player.approved ? (isRepresentative ? '代表' : '参加中') : '承認待ち'}</span>
-          ${!player.approved ? `<button class="btn small" data-command="approve" data-player="${escape(player.id)}">承認</button>` : ''}
-          <button class="btn small" data-command="remove" data-player="${escape(player.id)}">${player.approved ? '参加を解除' : '却下'}</button>
-        </div>`;
-      }).join('')}</div>` : '<p role="status">参加申請を待っています。</p>'}
-    </details>`;
+        return `<li><div><strong>${escape(player.name)}</strong>
+          <span>${team ? escape(team.name) : ''} ${approved && isRepresentative ? '・代表' : ''}</span></div>
+          <div class="stack">
+            ${!approved ? `<button class="btn small primary" data-command="approve" data-player="${escape(player.id)}" aria-label="${escape(player.name)}を承認">承認</button>` : ''}
+            <button class="btn small" data-command="remove" data-player="${escape(player.id)}" aria-label="${escape(player.name)}の参加を${approved ? '解除' : '却下'}">${approved ? '参加を解除' : '却下'}</button>
+          </div>
+        </li>`;
+      }).join('')}</ul>`;
+    }
+    const waiting = lobbyStatus.players.filter(player => !player.approved);
+    const admitted = lobbyStatus.players.filter(player => player.approved);
+    return `<section class="approval-group"><h3>承認待ち <span>${waiting.length}人</span></h3>
+      ${list(waiting, false)}</section>
+      <section class="approval-group"><h3>参加中 <span>${admitted.length}人</span></h3>
+      ${list(admitted, true)}</section>`;
   }
 
   function bind() {
@@ -114,7 +139,10 @@ export function setupRooms({ game, candidates, member, question, save, render, n
     };
     document.querySelectorAll('[data-command]').forEach(button => {
       button.onclick = async () => {
-        const room = game().online;
+        const room = game()?.online;
+        if (!room || admitting) return;
+        admitting = true;
+        admissionRevision++;
         button.disabled = true;
         try {
           const result = await request(`/rooms/${room.id}/admit`, room.tokens.host, {
@@ -125,6 +153,8 @@ export function setupRooms({ game, candidates, member, question, save, render, n
           render();
         } catch (error) {
           notify(error.message);
+        } finally {
+          admitting = false;
           button.disabled = false;
         }
       };
@@ -169,12 +199,25 @@ export function setupRooms({ game, candidates, member, question, save, render, n
   async function sync() {
     const current = game();
     const room = current?.online;
-    if (!isHost() || !room || busy) return;
+    const approvalOnly = isApproval();
+    if ((!isHost() && !approvalOnly) || !room || busy || admitting) return;
     busy = true;
     try {
+      const path = `/rooms/${room.id}`;
+      if (approvalOnly) {
+        const revision = admissionRevision;
+        const result = await request(path, room.tokens.host);
+        if (!isApproval() || game()?.online?.id !== room.id || revision !== admissionRevision) return;
+        const updated = lobbyFrom(room, result);
+        if (approvalError || JSON.stringify(lobbyStatus) !== JSON.stringify(updated)) {
+          lobbyStatus = updated;
+          approvalError = '';
+          render();
+        }
+        return;
+      }
       const state = snapshot(current, room);
       const fingerprint = JSON.stringify(state);
-      const path = `/rooms/${room.id}`;
       const result = await (sent === fingerprint && connected === room.id
         ? request(path, room.tokens.host)
         : request(path + '/state', room.tokens.host, { state }));
@@ -210,15 +253,23 @@ export function setupRooms({ game, candidates, member, question, save, render, n
         render();
       }
     } catch (error) {
-      if (connected !== 'error') notify(error.message || 'ルームとの接続が切れました。再接続しています。');
-      connected = 'error';
+      const message = error.message || 'ルームとの接続が切れました。再接続しています。';
+      if (approvalOnly) {
+        if (approvalError !== message) {
+          approvalError = message;
+          render();
+        }
+      } else {
+        if (connected !== 'error') notify(message);
+        connected = 'error';
+      }
     } finally {
       busy = false;
     }
   }
 
   setInterval(sync, pollInterval);
-  return { panel, bind, sync, representative, actingRepresentative };
+  return { panel, approvalPanel, pendingCount, bind, sync, representative, actingRepresentative };
 }
 
 export function startParticipant(root) {

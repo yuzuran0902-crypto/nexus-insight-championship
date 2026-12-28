@@ -94,7 +94,23 @@ function go(p){
   page=p;
   render();
 }
-function render(){if(page==='join')return;observeReveal();clearInterval(tick);tick=null;const app=$('#app');if(page==='home')app.innerHTML=home();else if(page==='setup')app.innerHTML=setup();else if(page==='members')app.innerHTML=membersPage();else if(page==='questions')app.innerHTML=questionsPage();else if(page==='settings')app.innerHTML=settingsPage();else if(page==='help')app.innerHTML=helpPage();else if(page==='host')app.innerHTML=hostPage();else if(page==='game')app.innerHTML=gamePage();bind();bindMemberAdd();if(page==='game')bindRevealAudio();if(page==='host'&&G()){bindHostSettings();rooms.bind();void rooms.sync()}}
+function render(){
+  if(page==='join')return;
+  observeReveal();
+  clearInterval(tick);
+  tick=null;
+  const pages={home,setup,members:membersPage,questions:questionsPage,settings:settingsPage,
+    help:helpPage,host:hostPage,game:gamePage,approval:approvalPage};
+  $('#app').innerHTML=(Object.hasOwn(pages,page)?pages[page]:home)();
+  bind();
+  bindMemberAdd();
+  if(page==='game')bindRevealAudio();
+  if(page==='host'&&G())bindHostSettings();
+  if(page==='host'||page==='approval'){
+    rooms.bind();
+    void rooms.sync();
+  }
+}
 function home(){return shell(`${paws()}<div class="brand"><div class="kicker">TEAM INSIGHT GAME</div><h1>NEXUS<br>洞察選手権</h1></div><div class="menu"><button class="btn primary" data-go="setup">NEW GAME</button><button class="btn" data-go="host" ${G()?'':'disabled'}>CONTINUE</button><button class="btn" data-go="questions">お題管理</button><button class="btn" data-go="members">メンバー管理</button><button class="btn" data-go="settings">設定</button><button class="btn" data-go="help">遊び方</button></div>`)}
 function createSetupState(){
   return {step:1,selected:new Set(data.members.map(member=>member.id)),teamCount:4,teams:[]};
@@ -130,9 +146,13 @@ function hostPage(){
   const game=G();
   if(!game)return shell('<h2>保存されたゲームはありません</h2><button class="btn" data-go="home">ホームへ</button>');
   const drawing=game.phase==='target'||game.phase==='question';
+  const pending=rooms.pendingCount();
   return shell(`<div class="topbar"><h2>司会者画面</h2><div class="stack">
     <button class="btn small" data-open-game>ゲーム画面を開く</button>
     <button class="btn small" data-go="home">ホーム</button>
+    <a class="btn small approval-link" href="./?view=approval" target="_blank" rel="noopener" aria-label="参加承認を別タブで開く${pending?`（${pending}件）`:''}">
+      <span aria-hidden="true">👥</span> 参加承認${pending?` <span class="approval-count">${pending}</span>`:''}
+    </a>
     <button class="btn small" data-host-settings aria-label="代表設定" aria-expanded="${showHostSettings}" aria-controls="host-settings">⚙</button>
   </div></div>
   <section id="host-settings" class="host-settings" ${showHostSettings?'':'hidden'}>
@@ -146,6 +166,10 @@ function hostPage(){
   ${drawing?hostDrawPanel(game):`${gameHeader()}
     <div class="host-layout"><section class="stage">${hostStage(game)}</section><aside class="host-actions">${hostActions(game)}</aside></div>`}
   `,drawing?'host-draw-panel':'');
+}
+
+function approvalPage(){
+  return shell(`<div class="topbar"><h2>参加承認</h2></div>${rooms.approvalPanel()}`,'approval-panel');
 }
 
 function hostDrawPanel(game){
@@ -341,7 +365,7 @@ const baseBind=bind;
 bind=()=>{baseBind();if(page==='setup'&&setupState.step===3){document.querySelectorAll('[data-from]').forEach(b=>{b.onclick=()=>moveTeamMember(b.dataset.mid,+b.dataset.from,(+b.dataset.from+1)%setupState.teams.length);b.ondragstart=e=>e.dataTransfer.setData('text/plain',JSON.stringify({id:b.dataset.mid,from:+b.dataset.from}))});document.querySelectorAll('[data-team-index]').forEach(t=>{t.ondragover=e=>e.preventDefault();t.ondrop=e=>{e.preventDefault();try{const x=JSON.parse(e.dataTransfer.getData('text/plain'));moveTeamMember(x.id,x.from,+t.dataset.teamIndex)}catch{}}})}};
 const rooms=setupRooms({
   game:G, candidates:candidateMembers, member:M, question:Q, save, render,
-  notify:toast, isAnswerPhase, truthLocked, isHost:()=>page==='host'
+  notify:toast, isAnswerPhase, truthLocked, isHost:()=>page==='host', isApproval:()=>page==='approval'
 });
 if(page==='join')startParticipant($('#app'));
 else render();

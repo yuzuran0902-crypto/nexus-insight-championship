@@ -43,6 +43,23 @@
 .host-team-status.is-confirmed { background: #d2f7db; color: #185031; }
 .roster-rep { background: #fff0a9; color: #593c14; font-size: .875rem; }
 
+.approval-link { display: inline-flex; align-items: center; gap: .35rem; text-decoration: none; }
+.approval-count {
+  min-width: 1.35rem;
+  padding: .05rem .25rem;
+  border-radius: 999px;
+  background: #704091;
+  color: #fff;
+  text-align: center;
+}
+.approval-panel { width: min(48rem, 96vw); min-height: 0; }
+.approval-group { margin: 0 0 1rem; padding: .95rem; border: 2px solid #cbb1dc; border-radius: 1rem; background: #f7effb; }
+.approval-group h3 { margin: 0 0 .65rem; }
+.approval-group h3 span { font-size: .9rem; font-weight: 700; }
+.approval-list { display: grid; gap: .55rem; padding: 0; margin: 0; list-style: none; }
+.approval-list li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; padding: .65rem; border-radius: .7rem; background: #fff; }
+.approval-list li > div:first-child > span { margin-left: .4rem; }
+
 .member-add {
   margin: 0 0 1.25rem;
   padding: clamp(.9rem, 3vw, 1.4rem);

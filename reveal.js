@@ -1,7 +1,21 @@
 const escape = value => String(value ?? '').replace(/[&<>"]/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
 
-export const flipDuration = 560;
+const reelDuration = 640;
+const turnDuration = 420;
+export const flipDuration = reelDuration + turnDuration;
+
+const memberLabel = person => [person?.emoji, person?.name].filter(Boolean).join(' ');
+
+function reel(game, rank, member) {
+  const guesses = [...new Set(game.teams.flatMap(team => team.answers))]
+    .map(id => memberLabel(member(id))).filter(Boolean);
+  const entries = ['?', ...Array.from({ length: 8 }, (_, index) =>
+    guesses[(index + rank) % guesses.length] ?? ['✦', '◆', '★'][index % 3]), '?'];
+  return `<div class="answer-reel" aria-hidden="true"><div class="answer-reel-track">
+    ${entries.map(label => `<strong>${escape(label)}</strong>`).join('')}
+  </div></div>`;
+}
 
 function predictionCell(id, index, truth, revealed, member, flipRank) {
   const match = revealed.includes(id);
@@ -10,7 +24,7 @@ function predictionCell(id, index, truth, revealed, member, flipRank) {
   const style = exact ? 'exact' : match ? 'matched' : '';
   const fresh = match && flipRank && truth[flipRank - 1] === id;
   const person = member(id);
-  return `<td class="${style}${fresh ? ' fresh-match' : ''}">${escape([person?.emoji, person?.name].filter(Boolean).join(' ') || '—')}
+  return `<td class="${style}${fresh ? ' fresh-match' : ''}">${escape(memberLabel(person) || '—')}
     ${status ? `<span class="prediction-match">${status}</span>` : ''}
   </td>`;
 }
@@ -18,7 +32,7 @@ function predictionCell(id, index, truth, revealed, member, flipRank) {
 export function renderReveal(game, member, flipRank) {
   const count = Math.min(3, Math.max(0, game.revealed));
   const revealed = count ? game.truth.slice(3 - count, 3) : [];
-  return `<div class="answer-reveal">
+  return `<div class="answer-reveal" style="--reel-time:${reelDuration}ms;--turn-time:${turnDuration}ms;--result-cue:${reelDuration + turnDuration / 2}ms">
     <h2>運命の正解発表！</h2>
     <table class="prediction-table">
       <caption>各チームの予想</caption>
@@ -35,9 +49,11 @@ export function renderReveal(game, member, flipRank) {
         const person = isOpen ? member(game.truth[index]) : null;
         return `<div class="answer-flip ${isOpen ? 'is-open' : ''} ${flipRank === rank ? 'is-flipping' : ''}">
           <div class="answer-flip-inner">
-            <div class="answer-face answer-back" aria-hidden="${isOpen}"><span>${rank}位</span><strong>?</strong></div>
+            <div class="answer-face answer-back" aria-hidden="${isOpen}"><span>${rank}位</span>
+              ${flipRank === rank ? reel(game, rank, member) : '<strong>?</strong>'}
+            </div>
             ${isOpen ? `<div class="answer-face answer-front">
-              <span>${rank}位</span><strong>${escape([person?.emoji, person?.name].filter(Boolean).join(' ') || '—')}</strong>
+              <span>${rank}位</span><strong>${escape(memberLabel(person) || '—')}</strong>
             </div>` : ''}
           </div>
         </div>`;
@@ -64,7 +80,20 @@ export function createRevealAudio() {
   function play(rank, animated) {
     if (!enabled()) return;
     const now = context.currentTime;
-    const tapAt = now + (animated ? flipDuration / 2000 : 0);
+    const tapAt = now + (animated ? (reelDuration + turnDuration / 2) / 1000 : 0);
+    if (animated) {
+      for (const offset of [.04, .11, .2, .32, .47, .61]) {
+        const click = context.createOscillator();
+        const volume = context.createGain();
+        const at = now + offset;
+        click.frequency.value = 260;
+        volume.gain.setValueAtTime(.045, at);
+        volume.gain.exponentialRampToValueAtTime(.001, at + .025);
+        click.connect(volume).connect(context.destination);
+        click.start(at);
+        click.stop(at + .03);
+      }
+    }
     const duration = .16;
     const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
     const samples = buffer.getChannelData(0);

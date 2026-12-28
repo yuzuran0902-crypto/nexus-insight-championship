@@ -20,14 +20,14 @@
 .prediction-table td.exact { border-color: #cfa233; background: #ffeda6; }
 .prediction-table td.matched { border-color: #76b68b; background: #ddf5e4; }
 .prediction-match { display: inline-block; margin-left: .25rem; font-size: .8em; font-weight: 800; }
-.prediction-table td.fresh-match { animation: show-match 280ms 280ms backwards; }
-.fresh-match .prediction-match { animation: show-match-label 140ms 280ms backwards; }
+.prediction-table td.fresh-match { animation: show-match 210ms var(--result-cue) backwards; }
+.fresh-match .prediction-match { animation: show-match-label 140ms var(--result-cue) backwards; }
 
 .answer-deck { display: grid; grid-template-columns: repeat(3, 1fr); gap: .65rem; margin-top: .6rem; }
 .answer-flip { perspective: 650px; }
 .answer-flip-inner { display: grid; min-height: clamp(4rem, 12vh, 7rem); transform-style: preserve-3d; }
 .answer-flip.is-open .answer-flip-inner { transform: rotateY(180deg); }
-.answer-flip.is-flipping .answer-flip-inner { animation: turn-answer 560ms cubic-bezier(.3,.14,.32,1) both; }
+.answer-flip.is-flipping .answer-flip-inner { animation: turn-answer var(--turn-time) cubic-bezier(.3,.14,.32,1) var(--reel-time) both; }
 .answer-face {
   grid-area: 1 / 1;
   display: grid;
@@ -42,7 +42,28 @@
 .answer-face strong { font-size: clamp(1.05rem, 2.7vw, 2.15rem); overflow-wrap: anywhere; }
 .answer-back { background: #774496; color: #fff; }
 .answer-front { background: linear-gradient(140deg,#fff0a5,#fff,#d4f6da); transform: rotateY(180deg); }
+.answer-reel {
+  --reel-row: 2rem;
+  height: var(--reel-row);
+  margin: 0 .2rem;
+  overflow: hidden;
+  border-radius: .35rem;
+  background: #542e75;
+  box-shadow: inset 0 3px 8px #301743;
+}
+.answer-reel-track { animation: spin-answer var(--reel-time) cubic-bezier(.25,.13,.3,1) both; }
+.answer-reel-track strong {
+  display: block;
+  height: var(--reel-row);
+  padding: 0 .2rem;
+  overflow: hidden;
+  line-height: var(--reel-row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(.9rem, 2vw, 1.4rem);
+}
 .game-panel:has(.answer-reveal) { overflow-y: auto; }
+@keyframes spin-answer { to { transform: translateY(calc(-9 * var(--reel-row))); } }
 @keyframes turn-answer {
   0% { transform: rotateY(0deg); }
   45% { transform: rotateY(80deg) scale(1.04); }
